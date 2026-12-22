@@ -1,4 +1,5 @@
 import { wheelAngle, steerCurve, isFlat, uprightAngle } from './tilt.js';
+import { Center } from './center.js';
 import { clamp } from './util.js';
 
 const norm = a => ((a % 360) + 360) % 360;
@@ -9,7 +10,7 @@ export const isTouch = () => navigator.maxTouchPoints > 0 && matchMedia('(any-po
 export class Input {
   constructor(settings) {
     this.s = settings; this.keys = {}; this.pads = { gas: 0, brake: 0, hand: 0, nitro: 0 };
-    this.tiltSeen = 0; this.raw = 0; this.zero = 0; this.wheel = 0; this.key = 0; this.lockAngle = null; this.override = null;
+    this.tiltSeen = 0; this.raw = 0; this.center = new Center(); this.wheel = 0; this.key = 0; this.lockAngle = null; this.override = null;
     this.state = { steer: 0, throttle: 0, brake: 0, hand: 0, nitro: false };
     this.onKey = () => {};
     this.onTilt = e => {
@@ -18,6 +19,7 @@ export class Input {
       this.last = [e.beta, e.gamma];
       this.flat = isFlat(e.beta, e.gamma);
       this.raw = wheelAngle(e.beta, e.gamma, this.lockAngle ?? screenAngle());
+      this.center.add(this.raw, performance.now() / 1000);
     };
     addEventListener('keydown', e => { if (e.repeat) return; this.keys[e.code] = 1; this.onKey(e.code); if (/Arrow|Space/.test(e.code)) e.preventDefault(); });
     addEventListener('keyup', e => { this.keys[e.code] = 0; });
@@ -43,14 +45,15 @@ export class Input {
     const up = uprightAngle(...this.last, page);
     // The system never shows a landscape page upside down, so this means its sign is swapped.
     if (page % 180 === 90 && norm(up - page) === 180) { mirrored = !mirrored; page = screenAngle(); }
+    if (up !== this.lockAngle) this.center.forget();
     this.lockAngle = up;
     this.raw = wheelAngle(...this.last, up);
   }
 
-  calibrate() {
-    // Only trust a roughly level grip: nobody wants "straight ahead" at 40 degrees.
-    this.zero = clamp(this.raw, -22, 22);
-  }
+  /** The way the tablet is held right now becomes straight ahead. */
+  calibrate() { return this.center.capture(); }
+  /** Same, but waits until both hands are back on the tablet after the tap. */
+  calibrateSoon(done) { clearTimeout(this.calT); this.calT = setTimeout(() => done(this.calibrate()), 1700); }
 
   #pads() {
     // Fingers may slide from one pedal to another, so pads are resolved by position.
@@ -81,7 +84,7 @@ export class Input {
     for (const n of ['gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
   }
 
-  get tilt() { return this.raw - this.zero; }
+  get tilt() { return this.raw - this.center.zero; }
 
   read(dt) {
     const k = this.keys, st = this.state, on = (...c) => c.some(q => k[q]);

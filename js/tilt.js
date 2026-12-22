@@ -34,7 +34,7 @@ export const isFlat = (beta, gamma) => Math.abs(Math.cos(beta * D) * Math.cos(ga
 
 /** Wheel angle -> steering input, with a small dead zone and a gentle centre. */
 export function steerCurve(angle, range) {
-  const dead = 1.2, a = Math.abs(angle);
+  const dead = 2, a = Math.abs(angle);
   if (a <= dead) return 0;
   const x = Math.min(1, (a - dead) / (range - dead));
   return Math.sign(angle) * (0.72 * x + 0.28 * x * x);
