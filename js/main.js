@@ -22,7 +22,7 @@ const NAMES = ['阿哲', 'MIKA', '小飛', 'KENJI', '柚子'];
 // ---------- settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
-const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 34, invert: false, horizon: true, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
+const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 34, invert: false, level3d: false, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
 const records = load('dl.records', {});
 if (!TRACKS.some(t => t.id === S.track)) S.track = 'coast';
 const keep = () => save('dl.settings', S);
@@ -54,7 +54,7 @@ function resize() {
   camera.aspect = W / H; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 60));
-const lockScreen = on => { input.lockAngle = on && touch ? screenAngle() : null; resize(); };
+const lockScreen = on => { const was = input.lockAngle; if (on && touch && S.control === 'tilt') input.settle(); else input.lockAngle = null; if (was !== input.lockAngle || !on) resize(); };
 
 // ---------- building ----------
 const def = () => TRACKS.find(t => t.id === S.track);
@@ -125,7 +125,7 @@ function startRace() {
   setRivals(S.mode === 'race' ? 5 : 0); placeGrid();
   show('hud'); app.classList.toggle('c-wheel', S.control === 'wheel'); app.classList.toggle('no-touch', !touch);
   $('h-pos').hidden = S.mode !== 'race';
-  $('feed').textContent = ''; $('drift').className = ''; lockScreen(true); input.release(); input.calibrate();
+  $('feed').textContent = ''; $('drift').className = ''; lockScreen(true); resize(); input.release(); input.calibrate();
   state = 'count'; count = 3.6; lastBeep = 4;
   if (S.control === 'tilt' && input.flat) toast('把 iPad 立起來一點拿，轉向會更靈敏');
 }
@@ -135,7 +135,7 @@ function toMenu() {
 }
 let resumeTo = 'run';
 function pause() { if (state !== 'run' && state !== 'count') return; resumeTo = state; state = 'pause'; audio.quiet(); input.release(); show('pause'); }
-function resume() { show('pause', false); state = resumeTo; audio.unlock(); }
+function resume() { lockScreen(true); resize(); show('pause', false); state = resumeTo; audio.unlock(); }
 const fmt = t => { if (!t) return '--:--.--'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
 
 function finish() {
@@ -259,6 +259,9 @@ function simulate(dt) {
       else player.nitro = Math.min(1, player.nitro + dt * .012);
     }
   }
+  // Picked up the other way round mid-race: turn the picture to match.
+  P.odd = S.control === 'tilt' && touch && !input.flat && Math.abs(input.raw) > 75 ? (P.odd || 0) + dt : 0;
+  if (P.odd > 1.2) { P.odd = 0; lockScreen(true); resize(); }
   P.inp = inp;
 }
 
@@ -331,7 +334,7 @@ function chase(dt, y) {
     const ah = track.at(P.loc.s + 7); camera.lookAt(p.x + s * 3.5, y * .6 + ah.y * .4 + .95, p.z + c * 3.5);
   }
   if (cam.shake > .01 || p.boosting) { const k = cam.shake + (p.boosting ? .03 : 0); camera.position.x += (Math.random() - .5) * k; camera.position.y += (Math.random() - .5) * k; cam.shake *= Math.exp(-dt * 7); }
-  const tilt = S.horizon && S.control === 'tilt' && input.tiltSeen ? clamp(input.tilt * (S.invert ? -1 : 1), -50, 50) * .0174 * .8 : -p.r * .035;
+  const tilt = S.level3d && S.control === 'tilt' && input.tiltSeen ? clamp(input.tilt * (S.invert ? -1 : 1), -50, 50) * .0174 * .8 : 0;
   cam.roll = lerp(cam.roll, tilt, Math.min(1, dt * 14)); camera.rotateZ(-cam.roll);
   const f = (hood ? 68 : 60) + smooth(8, 62, v) * 15 + (p.boosting ? 8 : 0) + (W < H ? 16 : 0);
   cam.fov = cam.snap ? f : lerp(cam.fov, f, Math.min(1, dt * 3.5)); camera.fov = cam.fov; camera.updateProjectionMatrix(); cam.snap = false;
@@ -374,6 +377,7 @@ function frame(now) {
   if (!world) return;
   if (state !== 'pause') clock += dt;
   if (state === 'count') {
+    lockScreen(true);
     count -= dt; const n = Math.ceil(count - .6);
     if (n !== lastBeep && n <= 3) { lastBeep = n; if (n > 0) { audio.beep(440, .14, .2); $('center').className = ''; $('center').textContent = n; } else { audio.beep(880, .5, .22); $('center').textContent = 'GO!'; input.calibrate(); state = 'run'; setTimeout(() => { if ($('center').textContent === 'GO!') $('center').textContent = ''; }, 800); } }
   }
@@ -401,7 +405,7 @@ function setupUI() {
   seg('seg-control', [...(touch || window.DeviceOrientationEvent ? [['tilt', '轉 iPad']] : []), ['wheel', '螢幕方向盤'], ...(touch ? [] : [['keys', '鍵盤']])], () => S.control, v => { S.control = v; if (v === 'tilt') input.enableTilt().then(ok => { if (!ok) toast('讀不到動作感測。若曾按「不允許」，請重新開啟 Safari 分頁再試'); }); app.classList.toggle('c-wheel', v === 'wheel'); });
   seg('seg-level', [[0, '輕鬆'], [1, '普通'], [2, '高手']], () => S.level, v => { S.level = v; });
   seg('seg-invert', [[false, '關'], [true, '開']], () => S.invert, v => { S.invert = v; });
-  seg('seg-horizon', [[false, '關'], [true, '開']], () => S.horizon, v => { S.horizon = v; });
+  seg('seg-horizon', [[false, '關'], [true, '開']], () => S.level3d, v => { S.level3d = v; });
   seg('seg-sound', [[false, '關'], [true, '開']], () => S.sound, v => { S.sound = v; audio.enabled = v; });
   seg('seg-quality', [['low', '順暢'], ['auto', '自動'], ['high', '最高']], () => S.quality, v => { S.quality = v; ratio = maxRatio(); resize(); });
 

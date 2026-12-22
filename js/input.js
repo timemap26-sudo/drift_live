@@ -1,7 +1,9 @@
-import { wheelAngle, steerCurve, isFlat } from './tilt.js';
+import { wheelAngle, steerCurve, isFlat, uprightAngle } from './tilt.js';
 import { clamp } from './util.js';
 
-export const screenAngle = () => (typeof window.orientation === 'number' ? window.orientation : screen.orientation?.angle || 0);
+const norm = a => ((a % 360) + 360) % 360;
+let mirrored = false;                 // some browsers report the two landscapes the other way round
+export const screenAngle = () => { const a = typeof window.orientation === 'number' ? window.orientation : screen.orientation?.angle || 0; return norm(mirrored ? -a : a); };
 export const isTouch = () => navigator.maxTouchPoints > 0 && matchMedia('(any-pointer: coarse)').matches;
 
 export class Input {
@@ -13,6 +15,7 @@ export class Input {
     this.onTilt = e => {
       if (e.beta === null || e.gamma === null) return;
       this.tiltSeen = performance.now();
+      this.last = [e.beta, e.gamma];
       this.flat = isFlat(e.beta, e.gamma);
       this.raw = wheelAngle(e.beta, e.gamma, this.lockAngle ?? screenAngle());
     };
@@ -31,6 +34,17 @@ export class Input {
     removeEventListener('deviceorientation', this.onTilt); addEventListener('deviceorientation', this.onTilt);
     if (this.tiltSeen) return true;
     return new Promise(ok => { const t0 = performance.now(), id = setInterval(() => { if (this.tiltSeen || performance.now() - t0 > 900) { clearInterval(id); ok(!!this.tiltSeen); } }, 40); });
+  }
+
+  /** Fixes the picture to the way the tablet is really held, whatever the page rotation says. */
+  settle() {
+    let page = screenAngle();
+    if (!this.last || this.flat) { this.lockAngle = page; return; }
+    const up = uprightAngle(...this.last, page);
+    // The system never shows a landscape page upside down, so this means its sign is swapped.
+    if (page % 180 === 90 && norm(up - page) === 180) { mirrored = !mirrored; page = screenAngle(); }
+    this.lockAngle = up;
+    this.raw = wheelAngle(...this.last, up);
   }
 
   calibrate() {

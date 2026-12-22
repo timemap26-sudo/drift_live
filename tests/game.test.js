@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wheelAngle, steerCurve } from '../js/tilt.js';
+import { wheelAngle, steerCurve, uprightAngle } from '../js/tilt.js';
 import { CarPhysics, CARS } from '../js/physics.js';
 import { Track } from '../js/track.js';
 import { TRACKS } from '../js/tracks-data.js';
@@ -26,6 +26,10 @@ test('tilt: turning clockwise is positive in every screen orientation', () => {
       assert.ok(Math.abs(r + l) < 0.01, 'symmetric');
     }
   }
+});
+test('tilt: gravity finds the real grip even if the page is stuck in another orientation', () => {
+  for (const held of [0, 90, 180, 270]) for (const page of [0, 90, 180, 270]) for (const turn of [-30, 0, 30]) for (const lean of [5, 40])
+    assert.equal(uprightAngle(...sensor(turn, lean, held), page), held);
 });
 test('tilt: steering curve has a dead zone and saturates at the chosen range', () => {
   assert.equal(steerCurve(1, 34), 0); assert.equal(steerCurve(60, 34), 1); assert.equal(steerCurve(-60, 34), -1);
