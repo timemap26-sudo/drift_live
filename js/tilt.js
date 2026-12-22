@@ -22,11 +22,25 @@ export function wheelAngle(beta, gamma, screenAngle) {
   return Math.atan2(-sx, up) / D;
 }
 
-/** Which screen orientation (0, 90, 180, 270) gravity says is upright; `prefer` wins unless clearly wrong. */
-export function uprightAngle(beta, gamma, prefer) {
+/**
+ * Which of the two landscape grips (90 or 270) gravity says is upright. The current one
+ * wins unless it is clearly wrong; portrait is never an answer.
+ */
+export function landscapeAngle(beta, gamma, current) {
   const off = a => { const [x, y] = upVector(beta, gamma, a); return Math.abs(Math.atan2(-x, y)) / D; };
-  if (off(prefer) <= 50) return ((prefer % 360) + 360) % 360;
-  return [90, 270, 0, 180].reduce((m, a) => (off(a) < off(m) ? a : m));
+  const now = ((current % 360) + 360) % 360;
+  if (now % 180 === 90 && off(now) < 100) return now;
+  return off(90) <= off(270) ? 90 : 270;
+}
+
+/**
+ * How far to rotate the picture inside the page so it stays fixed to the tablet.
+ * The page's shape is trusted over its reported angle, which iPadOS updates late.
+ */
+export function pictureTurn(lock, pageAngle, pageIsPortrait, tilt) {
+  const page = ((pageAngle % 360) + 360) % 360;
+  if (pageIsPortrait) return page % 180 === 0 ? ((lock - page + 540) % 360) - 180 : tilt >= 0 ? 90 : -90;
+  return page % 180 === 90 && page !== lock ? 180 : 0;
 }
 
 /** True when the tablet lies so flat that turning it barely changes what gravity says. */

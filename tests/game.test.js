@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wheelAngle, steerCurve, uprightAngle } from '../js/tilt.js';
+import { wheelAngle, steerCurve, landscapeAngle, pictureTurn } from '../js/tilt.js';
 import { Center } from '../js/center.js';
 import { CarPhysics, CARS } from '../js/physics.js';
 import { Track } from '../js/track.js';
@@ -28,9 +28,19 @@ test('tilt: turning clockwise is positive in every screen orientation', () => {
     }
   }
 });
-test('tilt: gravity finds the real grip even if the page is stuck in another orientation', () => {
-  for (const held of [0, 90, 180, 270]) for (const page of [0, 90, 180, 270]) for (const turn of [-30, 0, 30]) for (const lean of [5, 40])
-    assert.equal(uprightAngle(...sensor(turn, lean, held), page), held);
+test('lock: gravity picks the landscape grip, never portrait', () => {
+  for (const held of [90, 270]) for (const page of [0, 90, 180, 270]) for (const turn of [-35, 0, 35]) for (const lean of [5, 40])
+    assert.equal(landscapeAngle(...sensor(turn, lean, held), page), held);
+  for (const held of [0, 180]) assert.equal(landscapeAngle(...sensor(3, 30, held), held) % 180, 90);
+});
+test('lock: however iPadOS turns the page, the picture stays fixed to the tablet', () => {
+  for (const lock of [90, 270]) {
+    for (const page of [0, 180]) assert.equal((((page + pictureTurn(lock, page, true, 0)) % 360) + 360) % 360, lock);
+    assert.equal(pictureTurn(lock, lock, false, 0), 0);
+    assert.equal(Math.abs(pictureTurn(lock, 360 - lock, false, 0)), 180);
+    // Page already portrait but its angle not updated yet: a right turn needs a clockwise fix.
+    assert.equal(pictureTurn(lock, lock, true, 50), 90); assert.equal(pictureTurn(lock, lock, true, -50), -90);
+  }
 });
 test('centre: a jolt at GO does not shift it, and a large steady offset is accepted', () => {
   for (const held of [0, -9, 35]) {
