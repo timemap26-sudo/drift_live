@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>DRIFT LIVE 甩尾現場</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="把 iPad 當方向盤的 3D 甩尾賽車遊戲：海岸、山道、賽車場與夜都市。">
+<meta name="theme-color" content="#101418">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DRIFT LIVE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="modulepreload" href="vendor/three.min.js">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+
+  <section id="menu" class="screen">
+    <header class="top">
+      <h1><span lang="en">DRIFT LIVE</span><small>甩尾現場</small></h1>
+      <button id="btn-settings" class="chip">操控設定</button>
+    </header>
+    <div class="garage">
+      <button class="arrow" id="car-prev" aria-label="上一台車">‹</button>
+      <div class="car-info">
+        <b id="car-name"></b><span id="car-tag"></span>
+        <dl id="car-stats"></dl>
+        <div id="swatches"></div>
+      </div>
+      <button class="arrow" id="car-next" aria-label="下一台車">›</button>
+    </div>
+    <footer class="bottom">
+      <div id="tracks" class="scroll"></div>
+      <div class="go-row">
+        <div class="seg" id="seg-mode"></div>
+        <div class="seg" id="seg-time"></div>
+        <button id="btn-go">出發</button>
+      </div>
+    </footer>
+  </section>
+
+  <section id="hud" hidden>
+    <div class="h-left">
+      <div id="h-pos"><b></b><i></i></div>
+      <div id="h-lap"></div>
+      <div id="h-time"></div>
+      <div id="h-best"></div>
+    </div>
+    <div class="h-right">
+      <div class="h-btns"><button id="btn-cam">視角</button><button id="btn-reset">歸位</button><button id="btn-pause">暫停</button></div>
+      <canvas id="map" width="300" height="300"></canvas>
+    </div>
+    <div id="drift"><div id="d-name"></div><div id="d-pts"></div><div id="d-mult"></div></div>
+    <div id="feed"></div>
+    <div id="center"></div>
+    <div id="dash">
+      <div id="tach"><i></i></div>
+      <div class="speed"><em id="gear">1</em><b id="kmh">0</b><span>km/h</span></div>
+      <div id="steer"><i></i></div>
+    </div>
+    <div id="touchwheel"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="none" stroke="#15181d" stroke-width="22"/><circle cx="100" cy="100" r="86" fill="none" stroke="#f4f1ea" stroke-opacity=".35" stroke-width="2"/><path d="M20 96h56l12 22v62M180 96h-56l-12 22v62" fill="none" stroke="#23272e" stroke-width="16"/><circle cx="100" cy="102" r="27" fill="#23272e"/><path d="M94 6h12v18H94z" fill="#ff4b1f"/></svg></div>
+    <div class="pads left"><div class="pad hand" data-pad="hand"><b>手煞車</b><small>甩尾</small></div><div class="pad brake" data-pad="brake"><b>煞車</b><small>倒車</small></div></div>
+    <div class="pads right"><div class="pad nitro" data-pad="nitro"><u></u><b>氮氣</b><small>N₂O</small></div><div class="pad gas" data-pad="gas"><b>油門</b></div></div>
+  </section>
+
+  <section id="howto" class="modal" hidden>
+    <div class="sheet">
+      <h2>雙手橫拿 iPad，就是方向盤</h2>
+      <svg id="demo" viewBox="0 0 360 170" aria-hidden="true"><g class="tilt"><rect x="70" y="28" width="220" height="118" rx="14" fill="#15181d" stroke="#f4f1ea" stroke-width="3"/><path d="M84 132 L150 74 L196 74 L276 132Z" fill="#3b414c"/><path d="M172 132l3-20h6l3 20zM175 104l2-14h3l2 14z" fill="#ffd23e"/><rect x="82" y="86" width="22" height="46" rx="6" fill="#e8433a"/><rect x="256" y="86" width="22" height="46" rx="6" fill="#22b573"/><path d="M52 92c-14 4-18 40-4 52 10 8 26 0 30-14M308 92c14 4 18 40 4 52-10 8-26 0-30-14" fill="#e9b48c"/></g></svg>
+      <ul>
+        <li><b>左右轉動 iPad</b> 控制方向，跟真的方向盤一樣</li>
+        <li><b>右拇指</b> 踩油門，<b>左拇指</b> 踩煞車或拉手煞車</li>
+        <li><b>甩尾：</b>入彎打方向，點一下手煞車，然後補油門。轉越多，車身角度越大；轉回正就會抓地</li>
+        <li><b>建議</b>先到控制中心開啟「旋轉鎖定」，畫面才不會跟著翻轉</li>
+      </ul>
+      <button id="btn-ready" class="big">拿好了，開始</button>
+    </div>
+  </section>
+
+  <section id="settings" class="modal" hidden>
+    <div class="sheet scroll">
+      <h2>操控設定</h2>
+      <div class="row"><label>轉彎方式</label><div class="seg" id="seg-control"></div></div>
+      <div class="row"><label for="range">方向盤靈敏度<small>轉到底需要的角度</small></label><input id="range" type="range" min="18" max="55" step="1"><output id="range-out"></output></div>
+      <div class="row"><label>目前傾斜</label><div id="tilt-test"><i></i></div><button id="btn-cal" class="chip">設為正中</button></div>
+      <div class="row"><label>對手強度</label><div class="seg" id="seg-level"></div></div>
+      <div class="row"><label>左右相反<small>方向不對時打開</small></label><div class="seg" id="seg-invert"></div></div>
+      <div class="row"><label>地平線保持水平<small>轉 iPad 時風景不會歪</small></label><div class="seg" id="seg-horizon"></div></div>
+      <div class="row"><label>音效</label><div class="seg" id="seg-sound"></div></div>
+      <div class="row"><label>畫質</label><div class="seg" id="seg-quality"></div></div>
+      <p class="keys">鍵盤：方向鍵或 WASD 開車，空白鍵手煞車，Shift 氮氣，C 視角，R 歸位，Esc 暫停</p>
+      <button id="btn-close" class="big">完成</button>
+    </div>
+  </section>
+
+  <section id="pause" class="modal" hidden>
+    <div class="sheet narrow"><h2>暫停</h2>
+      <button id="p-resume" class="big">繼續</button><button id="p-cal" class="alt">重新校正方向盤</button><button id="p-settings" class="alt">操控設定</button><button id="p-restart" class="alt">重新開始</button><button id="p-quit" class="alt">回主選單</button></div>
+  </section>
+
+  <section id="result" class="modal" hidden>
+    <div class="sheet"><h2 id="r-title"></h2><div id="r-big"></div><dl id="r-list"></dl><div id="r-moves"></div>
+      <div class="two"><button id="r-again" class="big">再來一場</button><button id="r-menu" class="alt">回主選單</button></div></div>
+  </section>
+
+  <div id="toast" role="status"></div>
+  <div id="load"><b>DRIFT LIVE</b><span>鋪設賽道中…</span></div>
+</div>
+<script type="module" src="js/main.js"></script>
+<noscript>需要開啟 JavaScript 才能遊玩。</noscript>
+</body>
+</html>
