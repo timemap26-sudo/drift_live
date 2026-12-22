@@ -1,4 +1,4 @@
-import { wheelAngle, steerCurve, isFlat, uprightAngle } from './tilt.js';
+import { wheelAngle, steerCurve, isFlat, landscapeAngle } from './tilt.js';
 import { Center } from './center.js';
 import { clamp } from './util.js';
 
@@ -38,13 +38,13 @@ export class Input {
     return new Promise(ok => { const t0 = performance.now(), id = setInterval(() => { if (this.tiltSeen || performance.now() - t0 > 900) { clearInterval(id); ok(!!this.tiltSeen); } }, 40); });
   }
 
-  /** Fixes the picture to the way the tablet is really held, whatever the page rotation says. */
+  /** Picks the landscape grip the game stays locked to. */
   settle() {
     let page = screenAngle();
-    if (!this.last || this.flat) { this.lockAngle = page; return; }
-    const up = uprightAngle(...this.last, page);
+    if (!this.last || this.flat) { if (page % 180 === 90) this.lockAngle = page; else this.lockAngle ??= 90; return; }
+    const up = landscapeAngle(...this.last, page % 180 === 90 ? page : this.lockAngle ?? page);
     // The system never shows a landscape page upside down, so this means its sign is swapped.
-    if (page % 180 === 90 && norm(up - page) === 180) { mirrored = !mirrored; page = screenAngle(); }
+    if (page % 180 === 90 && up !== page) { mirrored = !mirrored; page = screenAngle(); }
     if (up !== this.lockAngle) this.center.forget();
     this.lockAngle = up;
     this.raw = wheelAngle(...this.last, up);

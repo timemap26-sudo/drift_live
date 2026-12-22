@@ -10,6 +10,7 @@ import { Audio } from './audio.js';
 import { Input, screenAngle, isTouch } from './input.js';
 import { DriftScorer } from './drift.js';
 import { Rival } from './rivals.js';
+import { pictureTurn } from './tilt.js';
 import { clamp, lerp, smooth } from './util.js';
 
 const $ = id => document.getElementById(id);
@@ -22,9 +23,10 @@ const NAMES = ['阿哲', 'MIKA', '小飛', 'KENJI', '柚子'];
 // ---------- settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
-const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 34, invert: false, level3d: false, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
+const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 26, tuned: 0, invert: false, level3d: false, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
 const records = load('dl.records', {});
 if (!TRACKS.some(t => t.id === S.track)) S.track = 'coast';
+if (!S.tuned) { S.tuned = 1; if (S.range > 26) S.range = 26; }   // earlier default needed so much turning that iPadOS flipped the page
 const keep = () => save('dl.settings', S);
 
 // ---------- engine ----------
@@ -43,10 +45,13 @@ const P = {};                                   // player race data
 const cam = { x: 0, y: 5, z: 0, a: 0, fov: 62, shake: 0, roll: 0, snap: true };
 
 function maxRatio() { const d = devicePixelRatio || 1; return S.quality === 'high' ? Math.min(d, 2) : S.quality === 'low' ? Math.min(d, 1) : Math.min(d, 1.75); }
+let pageKey = '';
+const readPage = () => `${innerWidth}x${innerHeight}@${screenAngle()}`;
 function resize() {
+  pageKey = readPage();
   // While driving, the picture stays fixed to the tablet even if iPadOS rotates the page.
   let turn = 0;
-  if (input.lockAngle !== null) turn = ((input.lockAngle - screenAngle()) % 360 + 540) % 360 - 180;
+  if (input.lockAngle !== null) turn = pictureTurn(input.lockAngle, screenAngle(), innerHeight > innerWidth, input.raw);
   const w = innerWidth, h = innerHeight, swap = Math.abs(turn) === 90;
   W = swap ? h : w; H = swap ? w : h;
   Object.assign(app.style, turn ? { inset: 'auto', left: `${(w - W) / 2}px`, top: `${(h - H) / 2}px`, width: `${W}px`, height: `${H}px`, transform: `rotate(${turn}deg)` } : { inset: '0', left: '', top: '', width: '', height: '', transform: '' });
@@ -142,7 +147,7 @@ function recenter() {
   input.calibrateSoon(ok => { audio.beep(880, .15, .15); toast(ok ? '校正完成，現在就是正中' : '還沒收到動作感測資料', 1800); });
 }
 function pause() { if (state !== 'run' && state !== 'count') return; resumeTo = state; state = 'pause'; audio.quiet(); input.release(); show('pause'); }
-function resume() { lockScreen(true); resize(); show('pause', false); state = resumeTo; audio.unlock(); }
+function resume() { show('pause', false); state = resumeTo; audio.unlock(); }
 const fmt = t => { if (!t) return '--:--.--'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
 
 function finish() {
@@ -266,10 +271,6 @@ function simulate(dt) {
       else player.nitro = Math.min(1, player.nitro + dt * .012);
     }
   }
-  // Picked up the other way round mid-race: turn the picture to match.
-  if (live && S.control === 'tilt') input.center.trim(input.raw, (player.mode === 'grip' || Math.abs(input.raw) < 6) && player.speed > 3 && Math.abs(track.at(P.loc.s).k) < .004 && Math.abs(track.at(P.loc.s + player.speed).k) < .004, dt);
-  P.odd = S.control === 'tilt' && touch && !input.flat && Math.abs(input.raw) > 75 ? (P.odd || 0) + dt : 0;
-  if (P.odd > 1.2) { P.odd = 0; lockScreen(true); resize(); }
   P.inp = inp;
 }
 
@@ -383,6 +384,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const real = (now - last) / 1000; last = now; const dt = clamp(real, .001, .05);
   if (!world) return;
+  if (readPage() !== pageKey) resize();           // iPadOS turned the page: put the picture back this very frame
   if (state !== 'pause') clock += dt;
   if (state === 'count') {
     lockScreen(true);
