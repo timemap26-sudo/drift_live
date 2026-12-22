@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wheelAngle, steerCurve, uprightAngle } from '../js/tilt.js';
+import { Center } from '../js/center.js';
 import { CarPhysics, CARS } from '../js/physics.js';
 import { Track } from '../js/track.js';
 import { TRACKS } from '../js/tracks-data.js';
@@ -30,6 +31,21 @@ test('tilt: turning clockwise is positive in every screen orientation', () => {
 test('tilt: gravity finds the real grip even if the page is stuck in another orientation', () => {
   for (const held of [0, 90, 180, 270]) for (const page of [0, 90, 180, 270]) for (const turn of [-30, 0, 30]) for (const lean of [5, 40])
     assert.equal(uprightAngle(...sensor(turn, lean, held), page), held);
+});
+test('centre: a jolt at GO does not shift it, and a large steady offset is accepted', () => {
+  for (const held of [0, -9, 35]) {
+    const c = new Center();
+    for (let i = 0; i < 90; i++) c.add(i > 84 ? held - 25 : held, i / 60);
+    assert.ok(c.capture()); assert.equal(c.zero, held); assert.equal(steerCurve(held - c.zero, 34), 0);
+  }
+});
+test('centre: leftover offset fades on straights but not in corners or while steering hard', () => {
+  const run = (off, straight, secs = 5) => { const c = new Center(); for (let i = 0; i < secs * 60; i++) c.trim(off, straight, 1 / 60); return off - c.zero; };
+  assert.ok(Math.abs(run(10, true)) < 1); assert.equal(run(10, false), 10); assert.equal(run(25, true), 25);
+  const c = new Center(); c.zero = 28; for (let i = 0; i < 300; i++) c.trim(0, true, 1 / 60); assert.ok(Math.abs(c.zero) < 3, 'level heals a bad start');
+});
+test('car: hands level means dead straight', () => {
+  for (const spec of CARS) { const { c } = drive(spec, 5, 8, () => ({ throttle: 1 })); assert.ok(Math.abs(c.x) < .01 && Math.abs(c.heading) < 1e-3); }
 });
 test('tilt: steering curve has a dead zone and saturates at the chosen range', () => {
   assert.equal(steerCurve(1, 34), 0); assert.equal(steerCurve(60, 34), 1); assert.equal(steerCurve(-60, 34), -1);

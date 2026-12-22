@@ -25,10 +25,10 @@ export class Audio {
     this.engGain = g(0, this.master);
     this.engLP = filt('lowpass', 700, .8, this.engGain);
     const shaper = c.createWaveShaper(), curve = new Float32Array(257);
-    for (let i = 0; i < 257; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.4); }
+    for (let i = 0; i < 257; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 1.5); }
     shaper.curve = curve; shaper.connect(this.engLP);
-    this.osc = [['sawtooth', 1, .34], ['sawtooth', .5, .30], ['square', 1.5, .10], ['sawtooth', 2.01, .16], ['triangle', .25, .34]].map(([t, m, v]) => { const o = c.createOscillator(); o.type = t; o.connect(g(v, shaper)); o.start(); return [o, m]; });
-    this.intake = g(0, this.master); loop().connect(filt('bandpass', 420, .7, this.intake)); 
+    this.osc = [['sawtooth', 1, .40], ['triangle', .5, .26], ['triangle', 1.5, .12], ['triangle', 2.01, .20]].map(([t, m, v]) => { const o = c.createOscillator(); o.type = t; o.connect(g(v, shaper)); o.start(); return [o, m]; });
+    this.intake = g(0, this.master); loop().connect(filt('bandpass', 220, .7, this.intake)); 
 
     // Tyres: two resonant noise bands plus a wavering tone.
     this.sq = g(0, this.master); this.sqF = [filt('bandpass', 950, 9, this.sq), filt('bandpass', 1480, 12, g(.6, this.sq))];
@@ -45,11 +45,11 @@ export class Audio {
   engine(o) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, set = (p, v, k = .04) => p.setTargetAtTime(v, t, k), w = Math.random();
-    const f = 42 + o.rpm * 175;
+    const f = 52 + o.rpm * 88;
     for (const [osc, m] of this.osc) set(osc.frequency, f * m, .025);
-    set(this.engLP.frequency, 320 + o.rpm * 1500 + o.throttle * 1900, .05);
-    set(this.engGain.gain, .10 + o.rpm * .07 + o.throttle * .10);
-    set(this.intake.gain, o.throttle * o.rpm * .10);
+    set(this.engLP.frequency, 190 + o.rpm * 200 + o.throttle * 130, .07);
+    set(this.engGain.gain, .09 + o.rpm * .05 + o.throttle * .06, .07);
+    set(this.intake.gain, o.throttle * o.rpm * .025);
     const s = Math.min(1, o.slip);
     set(this.sq.gain, o.dirt ? 0 : s * s * .62, .05);
     set(this.sqF[0].frequency, 820 + s * 260 + w * 60); set(this.sqF[1].frequency, 1350 + s * 320 + w * 90); set(this.sqO.frequency, 720 + s * 160 + w * 50);

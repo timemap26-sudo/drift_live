@@ -124,16 +124,23 @@ function startRace() {
   document.activeElement?.blur?.();
   setRivals(S.mode === 'race' ? 5 : 0); placeGrid();
   show('hud'); app.classList.toggle('c-wheel', S.control === 'wheel'); app.classList.toggle('no-touch', !touch);
+  $('btn-center').hidden = S.control !== 'tilt';
   $('h-pos').hidden = S.mode !== 'race';
   $('feed').textContent = ''; $('drift').className = ''; lockScreen(true); resize(); input.release(); input.calibrate();
   state = 'count'; count = 3.6; lastBeep = 4;
-  if (S.control === 'tilt' && input.flat) toast('把 iPad 立起來一點拿，轉向會更靈敏');
+  if (S.control === 'tilt') toast(input.flat ? '把 iPad 立起來一點，倒數時雙手拿直' : '倒數時雙手把 iPad 拿直，這個角度就是正中');
 }
 function toMenu() {
   state = 'menu'; audio.quiet(); lockScreen(false); for (const id of ['hud', 'result', 'pause', 'settings']) show(id, false);
   $('center').textContent = ''; setRivals(0); placeGrid(); show('menu'); syncUI();
 }
 let resumeTo = 'run';
+/** Tapping takes a hand off the tablet, so the reading is taken a moment later. */
+function recenter() {
+  if (S.control !== 'tilt') { toast('只有「轉 iPad」模式需要校正', 1800); return; }
+  toast('雙手把 iPad 拿直，不要動…', 1700);
+  input.calibrateSoon(ok => { audio.beep(880, .15, .15); toast(ok ? '校正完成，現在就是正中' : '還沒收到動作感測資料', 1800); });
+}
 function pause() { if (state !== 'run' && state !== 'count') return; resumeTo = state; state = 'pause'; audio.quiet(); input.release(); show('pause'); }
 function resume() { lockScreen(true); resize(); show('pause', false); state = resumeTo; audio.unlock(); }
 const fmt = t => { if (!t) return '--:--.--'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
@@ -260,6 +267,7 @@ function simulate(dt) {
     }
   }
   // Picked up the other way round mid-race: turn the picture to match.
+  if (live && S.control === 'tilt') input.center.trim(input.raw, (player.mode === 'grip' || Math.abs(input.raw) < 6) && player.speed > 3 && Math.abs(track.at(P.loc.s).k) < .004 && Math.abs(track.at(P.loc.s + player.speed).k) < .004, dt);
   P.odd = S.control === 'tilt' && touch && !input.flat && Math.abs(input.raw) > 75 ? (P.odd || 0) + dt : 0;
   if (P.odd > 1.2) { P.odd = 0; lockScreen(true); resize(); }
   P.inp = inp;
@@ -383,6 +391,7 @@ function frame(now) {
   }
   if (state !== 'menu' && state !== 'pause') { simulate(dt); hud(dt); audio.engine({ rpm: player.rpm, throttle: player.throttle, slip: P.slip || 0, speed: player.speed, dirt: P.off && player.speed > 3, boost: player.boosting }); }
   if (state !== 'pause') present(dt);
+  if (!$('settings').hidden) text('tilt-info', input.tiltSeen ? `感測 ${input.raw.toFixed(0)}°　正中 ${input.center.zero.toFixed(0)}°　畫面 ${screenAngle()}/${input.lockAngle ?? '-'}` : '尚未收到動作感測');
   if (!$('settings').hidden) $('tilt-test').firstElementChild.style.transform = `translateX(${clamp(input.tilt / S.range * (S.invert ? -1 : 1), -1, 1) * $('tilt-test').clientWidth / 2}px)`;
   renderer.render(scene, camera);
 
@@ -425,10 +434,11 @@ function setupUI() {
   const openSettings = from => { back = from; if (from) show(from, false); show('settings'); audio.unlock(); if (S.control === 'tilt') input.enableTilt(); };
   $('btn-settings').onclick = () => openSettings(null); $('p-settings').onclick = () => openSettings('pause');
   $('btn-close').onclick = () => { show('settings', false); if (back) show(back); };
-  $('btn-cal').onclick = () => { input.zero = input.raw; toast('已把現在的角度設為正中', 1500); };
+  $('btn-cal').onclick = recenter;
   $('btn-go').onclick = pressGo; $('btn-ready').onclick = startRace;
   $('btn-pause').onclick = pause; $('p-resume').onclick = resume; $('p-restart').onclick = startRace; $('p-quit').onclick = toMenu;
-  $('p-cal').onclick = () => { input.calibrate(); toast('已重新校正', 1500); resume(); };
+  $('p-cal').onclick = () => { resume(); recenter(); };
+  $('btn-center').onclick = recenter;
   $('r-again').onclick = startRace; $('r-menu').onclick = toMenu;
   const nextCam = () => { S.cam = (S.cam + 1) % 3; keep(); cam.snap = true; };
   $('btn-cam').onclick = nextCam; $('btn-reset').onclick = resetCar;
@@ -449,7 +459,7 @@ function syncUI() {
 }
 
 // iOS ignores preventDefault on touchstart for HUD buttons' clicks, so wire them to pointerup too.
-for (const id of ['btn-cam', 'btn-reset', 'btn-pause']) $(id).addEventListener('pointerup', e => { if (e.pointerType === 'touch') { e.preventDefault(); $(id).onclick(); } });
+for (const id of ['btn-center', 'btn-cam', 'btn-reset', 'btn-pause']) $(id).addEventListener('pointerup', e => { if (e.pointerType === 'touch') { e.preventDefault(); $(id).onclick(); } });
 
 setupUI(); syncUI(); resize();
 await nextPaint();
