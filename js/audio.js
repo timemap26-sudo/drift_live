@@ -31,9 +31,9 @@ export class Audio {
     this.intake = g(0, this.master); loop().connect(filt('bandpass', 220, .7, this.intake)); 
 
     // Tyres: two resonant noise bands plus a wavering tone.
-    this.sq = g(0, this.master); this.sqF = [filt('bandpass', 950, 9, this.sq), filt('bandpass', 1480, 12, g(.6, this.sq))];
+    this.sq = g(0, filt('lowpass', 1100, .5, this.master)); this.sqF = [filt('bandpass', 520, 5, this.sq), filt('bandpass', 800, 7, g(.4, this.sq))];
     const n = loop(); this.sqF.forEach(f => n.connect(f));
-    this.sqO = c.createOscillator(); this.sqO.type = 'sawtooth'; this.sqO.frequency.value = 780; this.sqO.connect(filt('bandpass', 1100, 3, g(.05, this.sq))); this.sqO.start();
+    this.sqO = c.createOscillator(); this.sqO.type = 'sawtooth'; this.sqO.frequency.value = 400; this.sqO.connect(filt('bandpass', 580, 3, g(.04, this.sq))); this.sqO.start();
 
     this.wind = g(0, this.master); loop().connect(this.windF = filt('lowpass', 500, .4, this.wind));
     this.dirt = g(0, this.master); loop().connect(filt('lowpass', 260, 1, this.dirt));
@@ -51,8 +51,8 @@ export class Audio {
     set(this.engGain.gain, .09 + o.rpm * .05 + o.throttle * .06, .07);
     set(this.intake.gain, o.throttle * o.rpm * .025);
     const s = Math.min(1, o.slip);
-    set(this.sq.gain, o.dirt ? 0 : s * s * .62, .05);
-    set(this.sqF[0].frequency, 820 + s * 260 + w * 60); set(this.sqF[1].frequency, 1350 + s * 320 + w * 90); set(this.sqO.frequency, 720 + s * 160 + w * 50);
+    set(this.sq.gain, o.dirt ? 0 : s * s * .42, .05);
+    set(this.sqF[0].frequency, 460 + s * 130 + w * 35); set(this.sqF[1].frequency, 740 + s * 160 + w * 50); set(this.sqO.frequency, 380 + s * 80 + w * 25);
     set(this.wind.gain, Math.min(.2, (o.speed / 65) ** 2 * .2)); set(this.windF.frequency, 300 + o.speed * 16);
     set(this.dirt.gain, o.dirt ? Math.min(.5, o.speed * .03) : 0);
     set(this.nos.gain, o.boost ? .13 : 0, .06);
