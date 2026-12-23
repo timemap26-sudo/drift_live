@@ -65,7 +65,7 @@
       <div id="h-best"></div>
     </div>
     <div class="h-right">
-      <div class="h-btns"><button id="btn-center">校正</button><button id="btn-cam">視角</button><button id="btn-reset">歸位</button><button id="btn-pause">暫停</button></div>
+      <div class="h-btns"><button id="btn-mute">靜音</button><button id="btn-center">校正</button><button id="btn-cam">視角</button><button id="btn-reset">歸位</button><button id="btn-pause">暫停</button></div>
       <canvas id="map" width="300" height="300"></canvas>
     </div>
     <div id="drift"><div id="d-name"></div><div id="d-pts"></div><div id="d-mult"></div></div>
@@ -77,8 +77,8 @@
       <div id="steer"><i></i></div>
     </div>
     <div id="touchwheel"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="none" stroke="#15181d" stroke-width="22"/><circle cx="100" cy="100" r="86" fill="none" stroke="#f4f1ea" stroke-opacity=".35" stroke-width="2"/><path d="M20 96h56l12 22v62M180 96h-56l-12 22v62" fill="none" stroke="#23272e" stroke-width="16"/><circle cx="100" cy="102" r="27" fill="#23272e"/><path d="M94 6h12v18H94z" fill="#ff4b1f"/></svg></div>
-    <div class="pads left"><div class="pad hand" data-pad="hand"><b>手煞車</b><small>甩尾</small></div><div class="pad brake" data-pad="brake"><b>煞車</b><small>倒車</small></div></div>
-    <div class="pads right"><div class="pad nitro" data-pad="nitro"><u></u><b>氮氣</b><small>N₂O</small></div><div class="pad gas" data-pad="gas"><b>油門</b></div></div>
+    <div class="pads left"><div class="pad brake" data-pad="brake"><b>煞車</b><small>倒車</small></div><div class="pad hand" data-pad="hand"><b>手煞車</b><small>甩尾</small></div></div>
+    <div class="pads right"><div class="pad gas" data-pad="gas"><b>油門</b></div><div class="pad nitro" data-pad="nitro"><u></u><b>氮氣</b><small>N₂O</small></div></div>
   </section>
 
   <section id="howto" class="modal" hidden>
@@ -107,7 +107,7 @@
       <div class="row"><label>風景反向傾斜<small>打開後，轉 iPad 時風景會往反方向轉</small></label><div class="seg" id="seg-horizon"></div></div>
       <div class="row"><label>音效</label><div class="seg" id="seg-sound"></div></div>
       <div class="row"><label>畫質</label><div class="seg" id="seg-quality"></div></div>
-      <p class="keys">鍵盤：方向鍵或 WASD 開車，空白鍵手煞車，Shift 氮氣，C 視角，R 歸位，Esc 暫停</p>
+      <p class="keys">鍵盤：方向鍵或 WASD 開車，空白鍵手煞車，Shift 氮氣，C 視角，R 歸位，M 靜音，Esc 暫停</p>
       <button id="btn-close" class="big">完成</button>
     </div>
   </section>

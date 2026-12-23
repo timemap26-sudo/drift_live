@@ -444,15 +444,18 @@ function setupUI() {
   $('r-again').onclick = startRace; $('r-menu').onclick = toMenu;
   const nextCam = () => { S.cam = (S.cam + 1) % 3; keep(); cam.snap = true; };
   $('btn-cam').onclick = nextCam; $('btn-reset').onclick = resetCar;
+  const toggleMute = () => { S.sound = !S.sound; audio.enabled = S.sound; keep(); syncUI(); };
+  $('btn-mute').onclick = toggleMute;
   input.onKey = k => {
     if (k === 'Escape' || k === 'KeyP') state === 'pause' ? resume() : pause();
-    else if (k === 'KeyC') nextCam(); else if (k === 'KeyR') resetCar();
+    else if (k === 'KeyC') nextCam(); else if (k === 'KeyR') resetCar(); else if (k === 'KeyM') toggleMute();
     else if (k === 'Enter' && state === 'menu' && $('settings').hidden && document.activeElement === document.body) pressGo();
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 }
 function syncUI() {
   segs.forEach(f => f());
+  $('btn-mute').textContent = S.sound ? '靜音' : '已靜音'; $('btn-mute').classList.toggle('on', !S.sound); $('btn-mute').setAttribute('aria-pressed', !S.sound);
   const c = CARS[S.car]; $('car-name').textContent = c.name; $('car-tag').textContent = c.tag;
   $('car-stats').innerHTML = ['極速', '抓地', '甩尾'].map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.stats[i] * 20}%"></i></dd>`).join('');
   [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === S.paint));
@@ -461,7 +464,7 @@ function syncUI() {
 }
 
 // iOS ignores preventDefault on touchstart for HUD buttons' clicks, so wire them to pointerup too.
-for (const id of ['btn-center', 'btn-cam', 'btn-reset', 'btn-pause']) $(id).addEventListener('pointerup', e => { if (e.pointerType === 'touch') { e.preventDefault(); $(id).onclick(); } });
+for (const id of ['btn-mute', 'btn-center', 'btn-cam', 'btn-reset', 'btn-pause']) $(id).addEventListener('pointerup', e => { if (e.pointerType === 'touch') { e.preventDefault(); $(id).onclick(); } });
 
 setupUI(); syncUI(); resize();
 await nextPaint();
