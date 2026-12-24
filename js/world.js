@@ -2,6 +2,8 @@ import * as THREE from '../vendor/three.min.js';
 import { Geo, trs, scatter, canvasTex, noiseTexture, glowTexture, fbm, noise, rng, clamp, lerp, smooth } from './util.js';
 import { TIMES, sunDir, makeSky, makeWater } from './sky.js';
 import { Satellite } from './satellite.js';
+import { place } from './geo.js';
+import { MODELS, goldenGate } from './landmarks.js';
 
 const WATER = { coast: 0, mountain: -9, city: -1.6 };
 
@@ -50,6 +52,28 @@ export class World {
     this.sat = new Satellite(T, heights, Math.min(8, renderer.capabilities.getMaxAnisotropy())); this.root.add(this.sat.root);
     this.buildRealRoad(); this.buildBarriers(); this.buildSigns();
     this.buildStart(T.start, `${T.def.name}  ${T.def.en}`); this.buildStart(T.start + T.run, '終點  FINISH');
+    if (T.def.bridge) goldenGate(this, T.def.bridge);
+    this.buildSights();
+  }
+
+  /** Name boards floating over the landmarks, and models of the ones that stand tall. */
+  buildSights() {
+    const T = this.track; this.sights = [];
+    for (const [name, lon, lat, about, model] of T.def.sights) {
+      const { x, z } = place(T.def.map, lon, lat), y = this.sat.ground.height(x, z), near = T.locate(x, z), far = Math.hypot(x - near.x, z - near.z);
+      const top = model ? MODELS[model](this, x, y, z) : 0, up = Math.max(top + 14, 34 + far * .05);
+      const tex = canvasTex(512, 128, (g, W, H) => {
+        g.font = '700 58px "PingFang TC","Noto Sans TC",sans-serif'; const w = Math.min(W - 8, g.measureText(name).width + 60);
+        g.fillStyle = 'rgba(16,20,24,.82)'; g.beginPath(); g.roundRect((W - w) / 2, 8, w, 92, 16); g.fill();
+        g.beginPath(); g.moveTo(W / 2 - 14, 99); g.lineTo(W / 2 + 14, 99); g.lineTo(W / 2, 124); g.fill();
+        g.fillStyle = '#ffd23e'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, W / 2, 56, W - 40);
+      }, { repeat: false });
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, sizeAttenuation: false, transparent: true, depthTest: false, fog: false, toneMapped: false }));
+      m.center.set(.5, 0); m.scale.set(.26, .065, 1); m.position.set(x, y + up, z); m.renderOrder = 5; this.root.add(m);
+      if (!model) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, up, 6).translate(0, up / 2, 0), new THREE.MeshBasicMaterial({ color: '#ffd23e' })); pole.position.set(x, y, z); this.root.add(pole); }
+      this.sights.push({ name, about, x, y, z, s: near.s, far, board: m });
+    }
+    this.sights.sort((a, b) => a.s - b.s);
   }
 
   buildTrack() {
@@ -768,6 +792,7 @@ export class World {
   update(t, camera, focus, height) {
     this.sky.position.copy(camera.position);
     this.sat?.update(camera.position, t);
+    for (const q of this.sights || []) { const d = Math.hypot(q.x - camera.position.x, q.z - camera.position.z); q.board.material.opacity = smooth(20, 90, d) * smooth(q.far + 3600, q.far + 2400, d); q.board.visible = q.board.material.opacity > .02; }
     this.sky.material.uniforms.time.value = t;
     if (this.water) this.water.material.uniforms.time.value = t;
     if (this.glowMat) this.glowMat.uniforms.h.value = height * .5;

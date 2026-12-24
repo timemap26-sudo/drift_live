@@ -18,6 +18,11 @@ export function tileAt(map, z, x, y) {
   const n = 2 ** z; return [Math.floor((x / map.scale + map.mx) * n), Math.floor((y / map.scale + map.my) * n)];
 }
 
+/** Longitude and latitude -> metres on the ground of this map. */
+export function place(map, lon, lat) {
+  return { x: ((lon + 180) / 360 - map.mx) * map.scale, z: (.5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / 2 / Math.PI - map.my) * map.scale };
+}
+
 const BIN = 64;
 /** Height of the ground, shaped so the real road sits on it. */
 export class Ground {
@@ -26,7 +31,9 @@ export class Ground {
     for (let i = 0; i < track.n; i++) { const k = this.#key(Math.floor(track.x[i] / BIN), Math.floor(track.z[i] / BIN)); let b = this.bins.get(k); if (!b) this.bins.set(k, b = []); b.push(i); }
     // Where the land drops far below the road there is a bridge: leave the valley alone.
     this.bridge = new Uint8Array(track.n);
-    for (let i = 0; i < track.n; i++) if (track.y[i] - this.natural(track.x[i], track.z[i]) > 8) for (let j = -6; j <= 6; j++) this.bridge[clamp(i + j, 0, track.n - 1)] = 1;
+    // On a hillside one side is high; there the road is cut into the slope instead.
+    const side = (i, q) => this.natural(track.x[i] + track.tz[i] * q, track.z[i] - track.tx[i] * q);
+    for (let i = 0; i < track.n; i++) if (track.y[i] - Math.max(side(i, -35), side(i, 0), side(i, 35)) > 8) for (let j = -6; j <= 6; j++) this.bridge[clamp(i + j, 0, track.n - 1)] = 1;
   }
   #key(a, b) { return a * 100003 + b; }
 
