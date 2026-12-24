@@ -1,11 +1,13 @@
 import * as THREE from '../vendor/three.min.js';
 import { Geo, trs, scatter, canvasTex, noiseTexture, glowTexture, fbm, noise, rng, clamp, lerp, smooth } from './util.js';
 import { TIMES, sunDir, makeSky, makeWater } from './sky.js';
+import { Satellite } from './satellite.js';
 
 const WATER = { coast: 0, mountain: -9, city: -1.6 };
 
 export class World {
-  constructor(scene, renderer, track, timeId) {
+  /** heights: the ground of a real road, from loadHeights(); left out for the built-in tracks. */
+  constructor(scene, renderer, track, timeId, heights = null) {
     this.scene = scene; this.track = track; this.id = track.def.id; this.timeId = timeId;
     const t = this.t = TIMES[timeId];
     this.root = new THREE.Group(); scene.add(this.root);
@@ -18,7 +20,7 @@ export class World {
     this.matD = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
     renderer.toneMappingExposure = t.exposure;
-    scene.fog = new THREE.FogExp2(t.fog, t.fogD);
+    scene.fog = new THREE.FogExp2(t.fog, heights ? t.fogD * .25 : t.fogD);
     this.sky = makeSky(t); this.root.add(this.sky);
 
     // Reflections for the car paint, baked from the sky.
@@ -38,6 +40,19 @@ export class World {
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06; this.sun.shadow.radius = 2.5;
     this.root.add(this.sun, this.sun.target);
 
+    if (heights) this.buildReal(heights, renderer); else this.buildTrack();
+    this.flushGlows();
+  }
+
+  /** A real road on satellite pictures. */
+  buildReal(heights, renderer) {
+    const T = this.track;
+    this.sat = new Satellite(T, heights, Math.min(8, renderer.capabilities.getMaxAnisotropy())); this.root.add(this.sat.root);
+    this.buildRealRoad(); this.buildBarriers(); this.buildSigns();
+    this.buildStart(T.start, `${T.def.name}  ${T.def.en}`); this.buildStart(T.start + T.run, '終點  FINISH');
+  }
+
+  buildTrack() {
     this.buildField();
     this.buildTerrain();
     this.buildRoad();
@@ -46,7 +61,6 @@ export class World {
     this[this.id]();
     this.buildLamps();
     this.buildStart();
-    this.flushGlows();
   }
 
   // ---------- ground ----------
@@ -172,7 +186,7 @@ export class World {
 
   // ---------- road ----------
   /** Extrudes a cross-section [[lateral, height], ...] along the lap. */
-  ribbon(profile, { color, uv = null, from = 0, to = this.track.n, keep = null, flip = false } = {}) {
+  ribbon(profile, { color, uv = null, from = 0, to = this.track.open ? this.track.n - 1 : this.track.n, keep = null, flip = false } = {}) {
     const T = this.track, m = profile.length, pos = [], col = [], uvs = [], idx = [], c = new THREE.Color();
     for (let k = from; k <= to; k++) {
       const i = k % T.n, bank = T.bank[i];
@@ -191,6 +205,28 @@ export class World {
     if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(idx); g.computeVertexNormals();
     return g;
+  }
+
+  buildRealRoad() {
+    const T = this.track, hw = T.hw, kind = T.def.lanes, reps = Math.round(T.length / 24), vs = reps / T.n;
+    const tex = canvasTex(512, 1024, (g, W, H) => {
+      g.fillStyle = kind === 'freeway' ? '#77777a' : '#58595d'; g.fillRect(0, 0, W, H);
+      const r = rng(9), px = W / (hw * 2);
+      for (let i = 0; i < 26000; i++) { const v = r() < .5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${.03 + r() * .06})`; g.fillRect(r() * W, r() * H, 1 + r() * 2, 1 + r() * 3); }
+      // x is metres from the middle, + to the driver's left
+      const line = (x, w, col, dash) => { g.fillStyle = col; const X = (x + hw) * px - w * px / 2; if (dash) for (const y of [0, H / 2]) g.fillRect(X, y + 40, w * px, H * .17); else g.fillRect(X, 0, w * px, H); };
+      const white = 'rgba(240,240,235,.92)', yel = 'rgba(245,184,46,.95)';
+      line(-hw + .45, .17, white); line(hw - .45, .17, kind === 'freeway' ? yel : white);
+      if (kind === 'freeway') for (const x of [-hw * .5, 0, hw * .5]) line(x, .15, white, true);
+      else { line(-.16, .13, yel); line(.16, .13, yel); if (kind === 'four') for (const x of [-hw * .5, hw * .5]) line(x, .12, white, true); }
+    }, { aniso: 8 });
+    const n = 6, prof = Array.from({ length: n + 1 }, (_, j) => [-hw + 2 * hw * j / n, 0]);
+    const road = new THREE.Mesh(this.ribbon(prof, { color: c => c.set('#ffffff'), uv: (k, j) => [j / n, k * vs] }), new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: .88, envMap: this.env, envMapIntensity: .35 }));
+    road.receiveShadow = true; this.root.add(road);
+    for (const s of [-1, 1]) {
+      const m = new THREE.Mesh(this.ribbon([[s * hw, -.01], [s * (T.limit + .5), -.05], [s * (T.limit + 1.6), -.6], [s * (T.limit + 2), -2.4]], { flip: s < 0, color: (c, k, j) => c.set('#8d8a80').multiplyScalar(.85 + .25 * noise(k * .4, j * 3 + s)) }), this.mat);
+      m.receiveShadow = true; this.root.add(m);
+    }
   }
 
   buildRoad() {
@@ -398,14 +434,14 @@ export class World {
     scatter(this.root, legs, this.mat, legsAt);
   }
 
-  buildStart() {
-    const T = this.track, f = T.at(0), W = T.limit * 2 + 1.6;
+  buildStart(s = 0, title = 'DRIFT LIVE  甩尾現場') {
+    const T = this.track, f = T.at(s), W = T.limit * 2 + 1.6;
     const grp = new THREE.Group(); grp.position.set(f.x, f.y, f.z); grp.rotation.y = f.heading; this.root.add(grp);
     const g = new Geo();
     for (const s of [-1, 1]) { g.box(.7, 7.2, .7, '#1a1d23', s * W / 2, 3.2, 0); g.box(.74, 1.2, .74, '#ff4b1f', s * W / 2, 1.2, 0); }
     g.box(W + .7, 1.7, .6, '#1a1d23', 0, 6.4, 0);
     const m = new THREE.Mesh(g.build(), this.mat); m.castShadow = true; grp.add(m);
-    const tex = this.banner('DRIFT LIVE  甩尾現場', '#ff4b1f', '#fff', 2048, 220);
+    const tex = this.banner(title, '#ff4b1f', '#fff', 2048, 220);
     for (const s of [-1, 1]) {
       const b = new THREE.Mesh(new THREE.PlaneGeometry(W, 1.6), new THREE.MeshLambertMaterial({ map: tex, emissive: '#fff', emissiveMap: tex, emissiveIntensity: .15 + this.lit * .7 }));
       b.position.set(0, 6.4, s * .32); if (s < 0) b.rotation.y = Math.PI; grp.add(b);
@@ -731,6 +767,7 @@ export class World {
   // ---------- frame ----------
   update(t, camera, focus, height) {
     this.sky.position.copy(camera.position);
+    this.sat?.update(camera.position, t);
     this.sky.material.uniforms.time.value = t;
     if (this.water) this.water.material.uniforms.time.value = t;
     if (this.glowMat) this.glowMat.uniforms.h.value = height * .5;
@@ -742,6 +779,7 @@ export class World {
   }
 
   dispose() {
+    this.sat?.dispose();
     this.root.traverse(o => {
       o.geometry?.dispose();
       for (const m of [o.material].flat()) if (m) { for (const k of ['map', 'emissiveMap']) if (m[k] && m[k] !== glowTexture() && m[k] !== noiseTexture()) m[k].dispose(); m.dispose(); }

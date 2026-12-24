@@ -1,5 +1,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { TRACKS } from './tracks-data.js';
+import { REAL } from './roads.js';
+import { loadHeights, CREDIT } from './satellite.js';
 import { Track } from './track.js';
 import { World } from './world.js';
 import { TIMES } from './sky.js';
@@ -16,7 +18,9 @@ import { clamp, lerp, smooth } from './util.js';
 const $ = id => document.getElementById(id);
 const touch = isTouch();
 const MODES = { race: '競速', drift: '甩尾挑戰', free: '自由練習' };
+const ALL = [...TRACKS, ...REAL];
 const LAPS = { race: 3, drift: 2, free: Infinity };
+const laps = () => track.open ? 1 : LAPS[S.mode];      // a real road is driven once, end to end
 const PAINTS = [['#d9281e', '#f4f1ea'], ['#f4f1ea', '#d9281e'], ['#1557c8', '#ffd23e'], ['#ff7a12', '#15181d'], ['#16191f', '#19d3c5'], ['#6d2fb5', '#ffb52e']];
 const NAMES = ['阿哲', 'MIKA', '小飛', 'KENJI', '柚子'];
 
@@ -25,7 +29,7 @@ const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 26, lean: 24, tuned: 0, invert: false, level3d: false, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
 const records = load('dl.records', {});
-if (!TRACKS.some(t => t.id === S.track)) S.track = 'coast';
+if (!ALL.some(t => t.id === S.track)) S.track = 'coast';
 if (!S.tuned) { S.tuned = 1; if (S.range > 26) S.range = 26; }   // earlier default needed so much turning that iPadOS flipped the page
 const keep = () => save('dl.settings', S);
 
@@ -62,15 +66,22 @@ addEventListener('resize', resize); addEventListener('orientationchange', () => 
 const lockScreen = on => { const was = input.lockAngle; if (on && touch && S.control === 'tilt') input.settle(); else input.lockAngle = null; if (was !== input.lockAngle || !on) resize(); };
 
 // ---------- building ----------
-const def = () => TRACKS.find(t => t.id === S.track);
+const def = () => ALL.find(t => t.id === S.track);
 const timeOf = d => S.time[d.id] || d.time;
-let builtKey = '';
-function buildWorld() {
+let builtKey = '', mapWarned = false;
+async function buildWorld() {
   const d = def(), key = d.id + timeOf(d);
   if (key === builtKey) return;
+  let heights = null;
+  if (d.open) {
+    try { heights = await loadHeights(d); } catch { toast('地圖資料下載失敗，請檢查網路後再試一次', 5000); S.track = TRACKS[0].id; keep(); syncUI(); return buildWorld(); }
+    if (def() !== d || d.id + timeOf(d) !== key) return buildWorld();      // another one was picked meanwhile
+  }
   builtKey = key;
   world?.dispose();
-  track = new Track(d); world = new World(scene, renderer, track, timeOf(d));
+  track = new Track(d); world = new World(scene, renderer, track, timeOf(d), heights);
+  camera.far = heights ? 14000 : 5000; mapWarned = false;
+  $('credit').textContent = heights ? CREDIT : ''; app.classList.toggle('real', !!heights);
   fx.clear(); fx.setLight(world);
   head.intensity = world.t.stars > .5 ? 260 : world.lit ? 70 : 0;
   buildPlayer(); setRivals(0); drawMapBase();
@@ -96,8 +107,8 @@ function setRivals(n) {
   }
 }
 function placeGrid() {
-  rivals.forEach((r, i) => { r.reset(track.length - 7 - i * 6.5, i % 2 ? -2.3 : 2.3); r.update(0, false, [], 0); });
-  const back = 7 + rivals.length * 6.5, f = track.at(track.length - back, rivals.length ? (rivals.length % 2 ? -2.3 : 2.3) : 0);
+  rivals.forEach((r, i) => { r.reset((track.open ? track.start : track.length) - 7 - i * 6.5, i % 2 ? -2.3 : 2.3); r.update(0, false, [], 0); });
+  const back = 7 + rivals.length * 6.5, f = track.at((track.open ? track.start : track.length) - back, rivals.length ? (rivals.length % 2 ? -2.3 : 2.3) : 0);
   player.reset(f.x, f.z, f.heading); player.nitro = .5;
   const loc = track.locate(f.x, f.z);
   Object.assign(P, { loc, dist: -back, lap: 1, lapT: 0, best: 0, laps: [], done: false, wrong: 0, place: rivals.length + 1, stuck: 0, hitCool: 0 });
@@ -111,7 +122,7 @@ const nextPaint = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 async function rebuild() {
   if (def().id + timeOf(def()) === builtKey) return;
   $('load').classList.remove('off'); await nextPaint(); await nextPaint();
-  buildWorld(); $('load').classList.add('off');
+  await buildWorld(); $('load').classList.add('off');
 }
 
 async function pressGo() {
@@ -129,13 +140,14 @@ async function pressGo() {
   if (S.control === 'tilt' && !S.taught) { show('howto'); return; }
   startRace();
 }
-function startRace() {
+/** handsUp: started by raising both hands, so the countdown need not ask for that again. */
+function startRace(handsUp = false) {
   S[S.control === 'camera' ? 'taughtCam' : 'taught'] = true; keep();
   for (const id of ['howto', 'howto-cam', 'menu', 'result', 'pause', 'settings']) show(id, false);
   document.activeElement?.blur?.();
   setRivals(S.mode === 'race' ? 5 : 0); placeGrid();
   show('hud'); app.classList.toggle('c-wheel', S.control === 'wheel'); app.classList.toggle('no-touch', !touch);
-  camMode(); P.armed = 0; P.warned = false;
+  camMode(); P.armed = handsUp ? 1 : 0; P.warned = false;
   $('btn-center').hidden = S.control !== 'tilt' && S.control !== 'camera';
   $('h-pos').hidden = S.mode !== 'race';
   $('feed').textContent = ''; $('drift').className = ''; lockScreen(true); resize(); input.release(); input.calibrate();
@@ -176,20 +188,23 @@ function finish() {
   if (scorer.active) { const p = Math.round(scorer.pts * scorer.mult / 10) * 10; scorer.total += p; scorer.best = Math.max(scorer.best, p); scorer.clear(); }
   const rec = records[S.track] ||= {}, list = [], add = (k, v) => list.push([k, v]);
   let title, big;
-  if (S.mode === 'race') {
+  if (S.mode === 'free') { title = '抵達終點'; big = fmt(P.best); add('路線', def().name); add('甩尾得分', scorer.total.toLocaleString()); }
+  else if (S.mode === 'race') {
     title = ['冠軍！', '第二名', '第三名'][P.place - 1] || `第 ${P.place} 名`; big = `${P.place}/6`;
-    add('總時間', fmt(raceT)); add('最快單圈', fmt(P.best)); add('甩尾得分', scorer.total.toLocaleString());
+    add('總時間', fmt(raceT)); if (!track.open) add('最快單圈', fmt(P.best)); add('甩尾得分', scorer.total.toLocaleString());
   } else {
     const g = def().gold, medal = scorer.total >= g ? '金牌' : scorer.total >= g * .55 ? '銀牌' : scorer.total >= g * .25 ? '銅牌' : '';
     title = medal ? `甩尾${medal}` : '挑戰完成'; big = scorer.total.toLocaleString();
-    add('單次最高', scorer.best.toLocaleString()); add('最快單圈', fmt(P.best)); add('下一個目標', medal === '金牌' ? '刷新自己的紀錄' : `${(medal === '銀牌' ? g : medal === '銅牌' ? g * .55 : g * .25).toLocaleString()} 分`);
+    add('單次最高', scorer.best.toLocaleString()); add(track.open ? '時間' : '最快單圈', fmt(P.best)); add('下一個目標', medal === '金牌' ? '刷新自己的紀錄' : `${(medal === '銀牌' ? g : medal === '銅牌' ? g * .55 : g * .25).toLocaleString()} 分`);
     if (scorer.total > (rec.drift || 0)) { rec.drift = scorer.total; add('紀錄', '新高分！'); }
   }
   save('dl.records', records);
+  P.again = 0; P.lowered = false;
   $('r-title').textContent = title; $('r-big').textContent = big;
   $('r-list').replaceChildren(...list.flatMap(([k, v]) => { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; return [a, b]; }));
   $('r-moves').replaceChildren(...Object.entries(scorer.seen).map(([k, n]) => { const e = document.createElement('span'); e.textContent = `${k} ×${n}`; return e; }));
-  setTimeout(() => { if (state === 'done') show('result'); }, 1500);
+  const round = P.round = {};
+  setTimeout(() => { if (state === 'done' && P.round === round) show('result'); }, 1500);
 }
 
 // ---------- simulation ----------
@@ -257,26 +272,26 @@ function collide() {
 
 function simulate(dt) {
   const live = state === 'run';
-  let inp = input.read(dt, player.speed, CARS[S.car].top, pace[(P.loc.i + 3) % track.n]);
-  if (state === 'done') inp = autopilot(17);
+  let inp = input.read(dt, player.speed, CARS[S.car].top, pace[track.idx(P.loc.i + 3)]);
+  if (state === 'done') inp = autopilot(track.open ? clamp((track.length - 70 - P.loc.s) / 5, 0, 17) : 17);
   else if (state === 'count') inp = { ...inp, throttle: 0, brake: 0, hand: 0, nitro: false };
   if (live || state === 'done') {
     const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
     for (let i = 0; i < n; i++) stepPlayer(inp, h);
     collide();
     const all = [...rivals, { s: P.loc.s, lat: P.loc.lat, v: player.vx }];
-    for (const r of rivals) { r.update(dt, true, all, P.dist); if (!r.finish && r.dist >= LAPS[S.mode] * track.length) r.finish = raceT; }
+    for (const r of rivals) { r.update(dt, true, all, P.dist); if (!r.finish && r.dist >= laps() * track.run) r.finish = raceT; }
   } else { player.steer = inp.steer; player.delta = -inp.steer * .5; player.rpm = lerp(player.rpm, input.pads.gas || input.keys.ArrowUp ? .75 : .15, .1); }
 
   if (live) {
     raceT += dt; P.lapT += P.dist >= 0 ? dt : 0;
-    const lap = Math.floor(P.dist / track.length) + 1;
+    const lap = Math.floor(P.dist / track.run) + 1;
     if (lap > P.lap) {
       P.lap = lap; const t = P.lapT; P.lapT = 0; P.laps.push(t);
       if (!P.best || t < P.best) P.best = t;
       const rec = records[S.track] ||= {};
-      if (!rec.lap || t < rec.lap) { rec.lap = t; save('dl.records', records); feed(`單圈新紀錄 ${fmt(t)}`); audio.chime(3); } else feed(`單圈 ${fmt(t)}`);
-      if (lap > LAPS[S.mode]) finish(); else if (lap === LAPS[S.mode]) feed('最後一圈');
+      if (!rec.lap || t < rec.lap) { rec.lap = t; save('dl.records', records); feed(`${track.open ? '' : '單圈'}新紀錄 ${fmt(t)}`); audio.chime(3); } else feed(`${track.open ? '時間' : '單圈'} ${fmt(t)}`);
+      if (lap > laps()) finish(); else if (lap === laps()) feed('最後一圈');
     }
     if (state === 'run') {
       P.place = 1 + rivals.filter(r => r.finish || r.dist > P.dist).length;
@@ -353,7 +368,8 @@ function chase(dt, y) {
   const want = p.heading + (p.mode === 'spin' && v > 6 ? Math.atan2(Math.sin(Math.atan2(vx, vz) - p.heading), Math.cos(Math.atan2(vx, vz) - p.heading)) : b * .72);
   let da = Math.atan2(Math.sin(want - cam.a), Math.cos(want - cam.a));
   cam.a = cam.snap ? want : cam.a + da * Math.min(1, dt * 6.5);
-  const hood = S.cam === 2, D = (S.cam === 1 ? 8.6 : 5.9) + clamp(v * .018, 0, 1.2), up = S.cam === 1 ? 3.3 : 2.15;
+  // Over satellite pictures the camera flies higher, or the map would hardly be seen.
+  const hood = S.cam === 2, air = track.open, D = (S.cam === 1 ? (air ? 30 : 8.6) : air ? 12 : 5.9) + clamp(v * .018, 0, 1.2), up = S.cam === 1 ? (air ? 19 : 3.3) : air ? 6.2 : 2.15, look = air ? D * .8 : 3.5;
   const s = Math.sin(cam.a), c = Math.cos(cam.a);
   if (hood) {
     camera.position.set(p.x + Math.sin(p.heading) * .35, y + 1.42, p.z + Math.cos(p.heading) * .35);
@@ -363,7 +379,7 @@ function chase(dt, y) {
     if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; x -= q.tz * e; z += q.tx * e; }
     const ty = Math.max(q.y, y - 1.2) + up; cam.y = cam.snap ? ty : lerp(cam.y, ty, Math.min(1, dt * 9));
     camera.position.set(x, cam.y, z); camera.up.set(0, 1, 0);
-    const ah = track.at(P.loc.s + 7); camera.lookAt(p.x + s * 3.5, y * .6 + ah.y * .4 + .95, p.z + c * 3.5);
+    const ah = track.at(P.loc.s + look * 2); camera.lookAt(p.x + s * look, y * .6 + ah.y * .4 + .95, p.z + c * look);
   }
   if (cam.shake > .01 || p.boosting) { const k = cam.shake + (p.boosting ? .03 : 0); camera.position.x += (Math.random() - .5) * k; camera.position.y += (Math.random() - .5) * k; cam.shake *= Math.exp(-dt * 7); }
   const tilt = S.level3d && S.control === 'tilt' && input.tiltSeen ? clamp(input.tilt * (S.invert ? -1 : 1), -50, 50) * .0174 * .8 : 0;
@@ -377,9 +393,10 @@ const map = $('map').getContext('2d'); let mapBase, mapT;
 function drawMapBase() {
   mapBase = document.createElement('canvas'); mapBase.width = mapBase.height = 300; const g = mapBase.getContext('2d');
   let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < track.n; i++) { a = Math.min(a, track.x[i]); b = Math.max(b, track.x[i]); c = Math.min(c, track.z[i]); d = Math.max(d, track.z[i]); }
-  const k = 260 / Math.max(b - a, d - c); mapT = (x, z) => [150 - (x - (a + b) / 2) * k, 150 - (z - (c + d) / 2) * k];
-  for (const [w, col] of [[17, 'rgba(16,20,24,.65)'], [8, '#f4f1ea']]) { g.beginPath(); for (let i = 0; i < track.n; i += 3) g.lineTo(...mapT(track.x[i], track.z[i])); g.closePath(); g.lineWidth = w; g.lineJoin = 'round'; g.strokeStyle = col; g.stroke(); }
-  const [x, y] = mapT(track.x[0], track.z[0]); g.fillStyle = '#ff4b1f'; g.fillRect(x - 4, y - 11, 8, 22);
+  const k = 260 / Math.max(b - a, d - c); const u = track.open ? 1 : -1;      // real roads: north is up
+  mapT = (x, z) => [150 + u * (x - (a + b) / 2) * k, 150 + u * (z - (c + d) / 2) * k];
+  for (const [w, col] of [[17, 'rgba(16,20,24,.65)'], [8, '#f4f1ea']]) { g.beginPath(); for (let i = 0; i < track.n; i += 3) g.lineTo(...mapT(track.x[i], track.z[i])); if (!track.open) g.closePath(); g.lineWidth = w; g.lineJoin = 'round'; g.strokeStyle = col; g.stroke(); }
+  const flag = track.at(track.open ? track.start + track.run : 0), [x, y] = mapT(flag.x, flag.z); g.fillStyle = '#ff4b1f'; g.fillRect(x - 4, y - 11, 8, 22);
 }
 const text = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.textContent = v; } };
 let hudT = 0;
@@ -397,11 +414,12 @@ function hud(dt) {
   if (S.control === 'camera') camHud();
   if ((hudT -= dt) > 0) return; hudT = .05;
   text('kmh', String(Math.round(p.speed * 3.6))); text('gear', p.gear < 0 ? 'R' : String(p.gear));
-  const n = LAPS[S.mode], lap = clamp(P.lap, 1, n);
-  text('h-lap', n === Infinity ? `第 ${lap} 圈` : `第 ${lap} / ${n} 圈`); text('h-time', fmt(P.lapT || .001));
+  const n = laps(), lap = clamp(P.lap, 1, n);
+  if (!track.open) text('h-lap', n === Infinity ? `第 ${lap} 圈` : `第 ${lap} / ${n} 圈`); text('h-time', fmt(P.lapT || .001));
   text('h-best', S.mode === 'drift' ? `總分 ${scorer.total.toLocaleString()}` : `最快 ${fmt(P.best || records[S.track]?.lap)}`);
   if (S.mode === 'race') { $('h-pos').firstChild.textContent = P.place; $('h-pos').lastChild.textContent = '/6'; }
   map.clearRect(0, 0, 300, 300); map.drawImage(mapBase, 0, 0);
+  if (track.open) text('h-lap', `剩 ${(Math.max(0, track.run - P.dist) / 1000).toFixed(1)} km`);
   const dot = (x, z, r, c) => { const [a, b] = mapT(x, z); map.beginPath(); map.arc(a, b, r, 0, 7); map.fillStyle = c; map.fill(); map.lineWidth = 3; map.strokeStyle = '#101418'; map.stroke(); };
   rivals.forEach(r => dot(r.x, r.z, 7, '#2f9dff')); dot(p.x, p.z, 11, '#ff4b1f');
 }
@@ -418,6 +436,14 @@ function frame(now) {
     input.body.tick();
     if (input.body.error) { toast(input.body.error, 6000); show('settings', false); toMenu(); }
   }
+  if (state === 'done' && !$('result').hidden && S.control === 'camera') {
+    // Another round without walking to the screen: hands down once, then up and held.
+    const b = input.body; camHud();
+    if (b.live && b.lift < .25) P.lowered = true;
+    P.again = b.live && P.lowered && b.lift > .5 ? P.again + dt : 0;
+    text('r-hint', b.status || (P.lowered ? '雙手向兩邊舉高，再開一次' : '先放下雙手，再舉高就能再開一次'));
+    if (P.again > .8) startRace(true);
+  }
   if (state === 'count' && S.control === 'camera') {
     // Tapping "go" means standing too close, so the start waits for a sign from the right spot.
     const b = input.body;
@@ -431,6 +457,7 @@ function frame(now) {
   }
   if (state !== 'menu' && state !== 'pause') { simulate(dt); hud(dt); audio.engine({ rpm: player.rpm, throttle: player.throttle, slip: P.slip || 0, speed: player.speed, dirt: P.off && player.speed > 3, boost: player.boosting }); }
   if (state !== 'pause') present(dt);
+  if (world.sat?.failed && !mapWarned) { mapWarned = true; toast('衛星圖下載不到，請檢查網路。路線還是可以開', 6000); }
   if (!$('settings').hidden && S.control === 'camera') { camHud(); text('tilt-info', input.body.live ? `側彎 ${input.body.angle.toFixed(0)}°　手的高度 ${Math.round(input.body.lift * 100)}%` : input.body.status); }
   else if (!$('settings').hidden) text('tilt-info', input.tiltSeen ? `感測 ${input.raw.toFixed(0)}°　正中 ${input.center.zero.toFixed(0)}°　畫面 ${screenAngle()}/${input.lockAngle ?? '-'}` : '尚未收到動作感測');
   if (!$('settings').hidden) $('tilt-test').firstElementChild.style.transform = `translateX(${input.angleSteer * $('tilt-test').clientWidth / 2}px)`;
@@ -459,11 +486,16 @@ function setupUI() {
   seg('seg-sound', [[false, '關'], [true, '開']], () => S.sound, v => { S.sound = v; audio.enabled = v; });
   seg('seg-quality', [['low', '順暢'], ['auto', '自動'], ['high', '最高']], () => S.quality, v => { S.quality = v; ratio = maxRatio(); resize(); });
 
-  $('tracks').replaceChildren(...TRACKS.map(d => {
+  // The two kinds of map share one row of cards; each kind remembers what was picked last.
+  seg('seg-map', [[false, '遊戲賽道'], [true, '真實衛星圖']], () => !!def().open, v => {
+    if (v === !!def().open) return;
+    const was = S.track; S.track = S.other && !!ALL.find(t => t.id === S.other)?.open === v ? S.other : (v ? REAL : TRACKS)[0].id; S.other = was; rebuild();
+  });
+  $('tracks').replaceChildren(...ALL.map(d => {
     const t = new Track(d), b = document.createElement('button'); b.className = 'track'; b._id = d.id;
-    let pth = ''; for (let i = 0; i < t.n; i += 6) pth += `${i ? 'L' : 'M'}${-t.x[i] | 0} ${-t.z[i] | 0}`;
-    b.innerHTML = `<b>${d.name}</b><svg viewBox="-420 -340 840 700"><path d="${pth}Z"/></svg><em>${d.en}</em><p>${d.blurb}</p><span></span>`;
-    b._km = (t.length / 1000).toFixed(1); b.onclick = () => { S.track = d.id; keep(); syncUI(); rebuild(); }; return b;
+    let pth = ''; for (let i = 0; i < t.n; i += 6) pth += `${i ? 'L' : 'M'}${(d.open ? t.x[i] : -t.x[i]) | 0} ${(d.open ? t.z[i] : -t.z[i]) | 0}`;
+    b.innerHTML = `<b>${d.name}</b><svg viewBox="${d.open ? '-4200 -4200 8400 8400' : '-420 -340 840 700'}"><path d="${pth}${d.open ? '' : 'Z'}"/></svg><em>${d.en}</em><p>${d.blurb}</p><span></span>`;
+    b._real = !!d.open; b.classList.toggle('real', b._real); b._km = (t.run / 1000).toFixed(1); b.onclick = () => { S.track = d.id; keep(); syncUI(); rebuild(); }; return b;
   }));
   $('swatches').replaceChildren(...PAINTS.map(([c, a], i) => { const b = document.createElement('button'); b.style.background = `linear-gradient(115deg, ${c} 68%, ${a} 69%)`; b.setAttribute('aria-label', `車色 ${i + 1}`); b.onclick = () => { S.paint = i; carChanged(); }; return b; }));
   const carChanged = () => { keep(); syncUI(); buildPlayer(); placeGrid(); };
@@ -480,11 +512,11 @@ function setupUI() {
   $('btn-settings').onclick = () => openSettings(null); $('p-settings').onclick = () => openSettings('pause');
   $('btn-close').onclick = () => { show('settings', false); if (back) { show(back); $('btn-center').hidden = S.control !== 'tilt' && S.control !== 'camera'; } else camOff(); camMode(); };
   $('btn-cal').onclick = recenter;
-  $('btn-go').onclick = pressGo; $('btn-ready').onclick = $('btn-ready-cam').onclick = startRace;
-  $('btn-pause').onclick = pause; $('p-resume').onclick = resume; $('p-restart').onclick = startRace; $('p-quit').onclick = toMenu;
+  $('btn-go').onclick = pressGo; $('btn-ready').onclick = $('btn-ready-cam').onclick = () => startRace();
+  $('btn-pause').onclick = pause; $('p-resume').onclick = resume; $('p-restart').onclick = () => startRace(); $('p-quit').onclick = toMenu;
   $('p-cal').onclick = () => { resume(); recenter(); };
   $('btn-center').onclick = recenter;
-  $('r-again').onclick = startRace; $('r-menu').onclick = toMenu;
+  $('r-again').onclick = () => startRace(); $('r-menu').onclick = toMenu;
   const nextCam = () => { S.cam = (S.cam + 1) % 3; keep(); cam.snap = true; };
   $('btn-cam').onclick = nextCam; $('btn-reset').onclick = resetCar;
   const toggleMute = () => { S.sound = !S.sound; audio.enabled = S.sound; keep(); syncUI(); };
@@ -497,12 +529,13 @@ function setupUI() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else if (S.control === 'camera' && input.body.on) { input.body.start(); camMode(); } });
 }
 function syncUI() {
-  segs.forEach(f => f());
+  segs.forEach(f => f()); $('tracks').classList.toggle('six', !!def().open);
+  text('r-hint', '');
   $('btn-mute').textContent = S.sound ? '靜音' : '已靜音'; $('btn-mute').classList.toggle('on', !S.sound); $('btn-mute').setAttribute('aria-pressed', !S.sound);
   const c = CARS[S.car]; $('car-name').textContent = c.name; $('car-tag').textContent = c.tag;
   $('car-stats').innerHTML = ['極速', '抓地', '甩尾'].map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.stats[i] * 20}%"></i></dd>`).join('');
   [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === S.paint));
-  for (const b of $('tracks').children) { const r = records[b._id] || {}; b.classList.toggle('on', b._id === S.track); b.lastChild.textContent = `${b._km} km　單圈 ${fmt(r.lap)}${r.drift ? `　甩尾 ${r.drift.toLocaleString()}` : ''}`; }
+  for (const b of $('tracks').children) { const r = records[b._id] || {}; b.hidden = b._real !== !!def().open; b.classList.toggle('on', b._id === S.track); b.lastChild.textContent = `${b._km} km　${b._real ? '最快' : '單圈'} ${fmt(r.lap)}${r.drift ? `　甩尾 ${r.drift.toLocaleString()}` : ''}`; }
   const body = S.control === 'camera', r = $('range'); r.min = body ? 10 : 15; r.value = body ? S.lean : S.range; $('range-out').textContent = `${r.value}°`;
   $('range-name').textContent = body ? '身體側彎靈敏度' : '方向盤靈敏度'; $('range-note').textContent = body ? '側彎多少度等於方向打到底' : '轉到底需要的角度'; $('angle-name').textContent = body ? '目前動作' : '目前傾斜';
 }
@@ -512,7 +545,7 @@ for (const id of ['btn-mute', 'btn-center', 'btn-cam', 'btn-reset', 'btn-pause']
 
 setupUI(); syncUI(); resize();
 await nextPaint();
-buildWorld(); $('load').classList.add('off');
+await buildWorld(); $('load').classList.add('off');
 requestAnimationFrame(t => { last = t; frame(t); });
 
 // Hook for the automated tests.

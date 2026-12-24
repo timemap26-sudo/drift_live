@@ -35,6 +35,10 @@ dl { margin: .5em 0 0; }
 #swatches button { flex: 1; height: 34px; border-radius: 5px; border: 2px solid transparent; }
 #swatches .on { border-color: var(--paper); }
 #tracks { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--u) * 1); }
+#seg-map { width: fit-content; margin-bottom: calc(var(--u) * .8); }
+#tracks.six { grid-template-columns: repeat(6, 1fr); } #tracks.six .track { grid-template-columns: 1fr calc(var(--u) * 4.6); padding: calc(var(--u) * .9); } #tracks.six svg { height: calc(var(--u) * 4.6); } #tracks.six b { font-size: 1.1em; } #tracks.six p { grid-column: 1 / 3; } .track.real path { stroke-width: 420; }
+#credit { position: absolute; left: 0; right: 0; bottom: var(--sb); text-align: center; font-size: 9px; line-height: 1.5; opacity: .75; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+#r-hint { margin: .8em 0 0; font-size: 1.3em; font-weight: 700; color: var(--sun); text-align: center; } #r-hint:empty { display: none; }
 .track { text-align: left; background: var(--panel); border-radius: 8px; padding: calc(var(--u) * 1) calc(var(--u) * 1.2); display: grid; grid-template-columns: 1fr calc(var(--u) * 7.4); gap: .1em .6em; align-content: start; transition: background .2s; }
 .track svg { grid-column: 2; grid-row: 1 / 4; width: 100%; height: calc(var(--u) * 7.4); overflow: visible; }
 .track path { fill: none; stroke: var(--paper); stroke-width: 26; stroke-linejoin: round; opacity: .85; }
@@ -133,7 +137,7 @@ dl { margin: .5em 0 0; }
 
 @container (max-aspect-ratio: 1/1) {
   .c-wheel #dash { bottom: calc(var(--lift) + var(--u) * 31 + var(--sb)); }
-  #tracks { grid-template-columns: 1fr 1fr; } .go-row { flex-wrap: wrap; } .go-row .seg { flex: 1; } .go-row .seg button { flex: 1; } #btn-go { flex-basis: 100%; }
+  #tracks, #tracks.six { grid-template-columns: 1fr 1fr; } .go-row { flex-wrap: wrap; } .go-row .seg { flex: 1; } .go-row .seg button { flex: 1; } #btn-go { flex-basis: 100%; }
 }
 @container (max-height: 480px) {
   .track p { display: none; } .car-info > span, #car-stats { display: none; } .garage { margin-bottom: 6px; }
