@@ -17,9 +17,10 @@ import { clamp, lerp, smooth } from './util.js';
 
 const $ = id => document.getElementById(id);
 const touch = isTouch();
-const MODES = { race: '競速', drift: '甩尾挑戰', free: '自由練習' };
+const MODES = { cruise: '兜風', race: '競速', drift: '甩尾挑戰', free: '自由練習' };
 const ALL = [...TRACKS, ...REAL];
-const LAPS = { race: 3, drift: 2, free: Infinity };
+const LAPS = { race: 3, drift: 2, free: Infinity, cruise: Infinity };
+const CRUISE = 25, STROLL = 14;                       // m/s: the most a sightseeing drive does, and its pace with no pedal pressed
 const laps = () => track.open ? 1 : LAPS[S.mode];      // a real road is driven once, end to end
 const PAINTS = [['#d9281e', '#f4f1ea'], ['#f4f1ea', '#d9281e'], ['#1557c8', '#ffd23e'], ['#ff7a12', '#15181d'], ['#16191f', '#19d3c5'], ['#6d2fb5', '#ffb52e']];
 const NAMES = ['阿哲', 'MIKA', '小飛', 'KENJI', '柚子'];
@@ -96,8 +97,10 @@ function buildPlayer() {
   model = new CarModel(c.body, paint, { player: true, accent });
   model.setEnv(world.env); model.setLamps(world.lit, world.t.stars > .5); scene.add(model.group);
 }
+let easy;                                       // comfortable speed along the lap when sightseeing
 let pace;                                       // the middle rival's speed along the lap
 function setRivals(n) {
+  easy = track.speedProfile(3.6, 2.5, 2.5, CRUISE);
   pace = new Rival(track, 2, .57, '', [.84, 1, 1.22][S.level]).profile;
   models.forEach(m => m.dispose()); models = []; rivals = [];
   for (let i = 0; i < n; i++) {
@@ -111,7 +114,8 @@ function placeGrid() {
   const back = 7 + rivals.length * 6.5, f = track.at((track.open ? track.start : track.length) - back, rivals.length ? (rivals.length % 2 ? -2.3 : 2.3) : 0);
   player.reset(f.x, f.z, f.heading); player.nitro = .5;
   const loc = track.locate(f.x, f.z);
-  Object.assign(P, { loc, dist: -back, lap: 1, lapT: 0, best: 0, laps: [], done: false, wrong: 0, place: rivals.length + 1, stuck: 0, hitCool: 0 });
+  Object.assign(P, { loc, dist: -back, lap: 1, lapT: 0, best: 0, laps: [], done: false, wrong: 0, place: rivals.length + 1, stuck: 0, hitCool: 0, seen: [], cardT: 0 });
+  $('sight').classList.remove('on');
   scorer = new DriftScorer(); fx.clear(); cam.snap = true; raceT = 0;
 }
 
@@ -146,7 +150,7 @@ function startRace(handsUp = false) {
   for (const id of ['howto', 'howto-cam', 'menu', 'result', 'pause', 'settings']) show(id, false);
   document.activeElement?.blur?.();
   setRivals(S.mode === 'race' ? 5 : 0); placeGrid();
-  show('hud'); app.classList.toggle('c-wheel', S.control === 'wheel'); app.classList.toggle('no-touch', !touch);
+  show('hud'); app.classList.toggle('c-wheel', S.control === 'wheel'); app.classList.toggle('no-touch', !touch); app.classList.toggle('cruise', S.mode === 'cruise');
   camMode(); P.armed = handsUp ? 1 : 0; P.warned = false;
   $('btn-center').hidden = S.control !== 'tilt' && S.control !== 'camera';
   $('h-pos').hidden = S.mode !== 'race';
@@ -188,7 +192,8 @@ function finish() {
   if (scorer.active) { const p = Math.round(scorer.pts * scorer.mult / 10) * 10; scorer.total += p; scorer.best = Math.max(scorer.best, p); scorer.clear(); }
   const rec = records[S.track] ||= {}, list = [], add = (k, v) => list.push([k, v]);
   let title, big;
-  if (S.mode === 'free') { title = '抵達終點'; big = fmt(P.best); add('路線', def().name); add('甩尾得分', scorer.total.toLocaleString()); }
+  if (S.mode === 'cruise') { title = '兜風結束'; big = `${P.seen.length} 個景點`; add('路線', def().name); add('時間', fmt(raceT)); }
+  else if (S.mode === 'free') { title = '抵達終點'; big = fmt(P.best); add('路線', def().name); add('甩尾得分', scorer.total.toLocaleString()); }
   else if (S.mode === 'race') {
     title = ['冠軍！', '第二名', '第三名'][P.place - 1] || `第 ${P.place} 名`; big = `${P.place}/6`;
     add('總時間', fmt(raceT)); if (!track.open) add('最快單圈', fmt(P.best)); add('甩尾得分', scorer.total.toLocaleString());
@@ -202,7 +207,7 @@ function finish() {
   P.again = 0; P.lowered = false;
   $('r-title').textContent = title; $('r-big').textContent = big;
   $('r-list').replaceChildren(...list.flatMap(([k, v]) => { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; return [a, b]; }));
-  $('r-moves').replaceChildren(...Object.entries(scorer.seen).map(([k, n]) => { const e = document.createElement('span'); e.textContent = `${k} ×${n}`; return e; }));
+  $('r-moves').replaceChildren(...(S.mode === 'cruise' ? P.seen : Object.entries(scorer.seen).map(([k, n]) => `${k} ×${n}`)).map(t => { const e = document.createElement('span'); e.textContent = t; return e; }));
   const round = P.round = {};
   setTimeout(() => { if (state === 'done' && P.round === round) show('result'); }, 1500);
 }
@@ -270,9 +275,24 @@ function collide() {
   }
 }
 
+/** Sightseeing: keeps to a gentle speed, slows for bends, and follows the road while the driver lets go of the wheel. */
+function stroll(inp, limit) {
+  const v = player.speed, self = S.control !== 'camera' && !inp.throttle && !inp.brake, want = self ? Math.min(STROLL, limit) : limit;
+  const auto = autopilot().steer, mine = Math.min(1, Math.abs(inp.steer) * 2.5);
+  return { ...inp, steer: clamp(inp.steer + auto * (1 - mine), -1, 1), throttle: Math.min(self ? 1 : inp.throttle, clamp((want + .5 - v) / 2, 0, 1)), brake: Math.max(inp.brake, clamp((v - want - 1.5) / 6, 0, .5)), hand: 0, nitro: false };
+}
+/** Introduces each landmark as the car comes up to it. */
+function guide(dt) {
+  if (S.mode === 'cruise' && !(P.cardT > 0)) for (const q of world.sights || []) if (!P.seen.includes(q.name) && P.loc.s > q.s - 440 && P.loc.s < q.s + 600) {
+    P.seen.push(q.name); P.cardT = 7; $('sight').firstChild.textContent = q.name; $('sight').lastChild.textContent = q.about; $('sight').classList.add('on'); audio.chime(1); break;
+  }
+  if (P.cardT > 0 && (P.cardT -= dt) <= 0) $('sight').classList.remove('on');
+}
 function simulate(dt) {
   const live = state === 'run';
-  let inp = input.read(dt, player.speed, CARS[S.car].top, pace[track.idx(P.loc.i + 3)]);
+  const calm = S.mode === 'cruise', ahead = track.idx(P.loc.i + 3);
+  let inp = input.read(dt, player.speed, calm ? CRUISE : CARS[S.car].top, calm ? 17 : pace[ahead]);
+  if (calm) inp = stroll(inp, easy[ahead]);
   if (state === 'done') inp = autopilot(track.open ? clamp((track.length - 70 - P.loc.s) / 5, 0, 17) : 17);
   else if (state === 'count') inp = { ...inp, throttle: 0, brake: 0, hand: 0, nitro: false };
   if (live || state === 'done') {
@@ -284,13 +304,14 @@ function simulate(dt) {
   } else { player.steer = inp.steer; player.delta = -inp.steer * .5; player.rpm = lerp(player.rpm, input.pads.gas || input.keys.ArrowUp ? .75 : .15, .1); }
 
   if (live) {
+    guide(dt);
     raceT += dt; P.lapT += P.dist >= 0 ? dt : 0;
     const lap = Math.floor(P.dist / track.run) + 1;
     if (lap > P.lap) {
       P.lap = lap; const t = P.lapT; P.lapT = 0; P.laps.push(t);
       if (!P.best || t < P.best) P.best = t;
       const rec = records[S.track] ||= {};
-      if (!rec.lap || t < rec.lap) { rec.lap = t; save('dl.records', records); feed(`${track.open ? '' : '單圈'}新紀錄 ${fmt(t)}`); audio.chime(3); } else feed(`${track.open ? '時間' : '單圈'} ${fmt(t)}`);
+      if (S.mode === 'cruise') { if (!track.open) feed(`兜完第 ${lap - 1} 圈`); } else if (!rec.lap || t < rec.lap) { rec.lap = t; save('dl.records', records); feed(`${track.open ? '' : '單圈'}新紀錄 ${fmt(t)}`); audio.chime(3); } else feed(`${track.open ? '時間' : '單圈'} ${fmt(t)}`);
       if (lap > laps()) finish(); else if (lap === laps()) feed('最後一圈');
     }
     if (state === 'run') {
@@ -419,6 +440,7 @@ function hud(dt) {
   text('h-best', S.mode === 'drift' ? `總分 ${scorer.total.toLocaleString()}` : `最快 ${fmt(P.best || records[S.track]?.lap)}`);
   if (S.mode === 'race') { $('h-pos').firstChild.textContent = P.place; $('h-pos').lastChild.textContent = '/6'; }
   map.clearRect(0, 0, 300, 300); map.drawImage(mapBase, 0, 0);
+  if (S.mode === 'cruise') text('h-best', world.sights?.length ? `景點 ${P.seen.length} / ${world.sights.length}` : '兜風中');
   if (track.open) text('h-lap', `剩 ${(Math.max(0, track.run - P.dist) / 1000).toFixed(1)} km`);
   const dot = (x, z, r, c) => { const [a, b] = mapT(x, z); map.beginPath(); map.arc(a, b, r, 0, 7); map.fillStyle = c; map.fill(); map.lineWidth = 3; map.strokeStyle = '#101418'; map.stroke(); };
   rivals.forEach(r => dot(r.x, r.z, 7, '#2f9dff')); dot(p.x, p.z, 11, '#ff4b1f');
@@ -492,11 +514,12 @@ function setupUI() {
     const was = S.track; S.track = S.other && !!ALL.find(t => t.id === S.other)?.open === v ? S.other : (v ? REAL : TRACKS)[0].id; S.other = was; rebuild();
   });
   $('tracks').replaceChildren(...ALL.map(d => {
-    const t = new Track(d), b = document.createElement('button'); b.className = 'track'; b._id = d.id;
-    let pth = ''; for (let i = 0; i < t.n; i += 6) pth += `${i ? 'L' : 'M'}${(d.open ? t.x[i] : -t.x[i]) | 0} ${(d.open ? t.z[i] : -t.z[i]) | 0}`;
+    const t = d.open ? null : new Track(d), pts = d.open ? d.points : Array.from({ length: Math.ceil(t.n / 6) }, (_, i) => [-t.x[i * 6], -t.z[i * 6]]), b = document.createElement('button'); b.className = 'track'; b._id = d.id;
+    const k = d.open ? 4000 / Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])))) : 1, pth = pts.map(p => [p[0] * k, p[1] * k]).map(([x, z], i) => `${i ? 'L' : 'M'}${x | 0} ${z | 0}`).join(''), km = d.open ? pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, -360) : t.length;
     b.innerHTML = `<b>${d.name}</b><svg viewBox="${d.open ? '-4200 -4200 8400 8400' : '-420 -340 840 700'}"><path d="${pth}${d.open ? '' : 'Z'}"/></svg><em>${d.en}</em><p>${d.blurb}</p><span></span>`;
-    b._real = !!d.open; b.classList.toggle('real', b._real); b._km = (t.run / 1000).toFixed(1); b.onclick = () => { S.track = d.id; keep(); syncUI(); rebuild(); }; return b;
+    b._real = !!d.open; b.classList.toggle('real', b._real); b._km = (km / 1000).toFixed(1); b.onclick = () => { S.track = d.id; keep(); syncUI(); rebuild(); }; return b;
   }));
+  $('tracks').addEventListener('wheel', e => { if (!e.deltaX) $('tracks').scrollLeft += e.deltaY; }, { passive: true });
   $('swatches').replaceChildren(...PAINTS.map(([c, a], i) => { const b = document.createElement('button'); b.style.background = `linear-gradient(115deg, ${c} 68%, ${a} 69%)`; b.setAttribute('aria-label', `車色 ${i + 1}`); b.onclick = () => { S.paint = i; carChanged(); }; return b; }));
   const carChanged = () => { keep(); syncUI(); buildPlayer(); placeGrid(); };
   $('car-prev').onclick = () => { S.car = (S.car + CARS.length - 1) % CARS.length; carChanged(); };
@@ -535,7 +558,7 @@ function syncUI() {
   const c = CARS[S.car]; $('car-name').textContent = c.name; $('car-tag').textContent = c.tag;
   $('car-stats').innerHTML = ['極速', '抓地', '甩尾'].map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.stats[i] * 20}%"></i></dd>`).join('');
   [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === S.paint));
-  for (const b of $('tracks').children) { const r = records[b._id] || {}; b.hidden = b._real !== !!def().open; b.classList.toggle('on', b._id === S.track); b.lastChild.textContent = `${b._km} km　${b._real ? '最快' : '單圈'} ${fmt(r.lap)}${r.drift ? `　甩尾 ${r.drift.toLocaleString()}` : ''}`; }
+  for (const b of $('tracks').children) { const r = records[b._id] || {}; b.hidden = b._real !== !!def().open; if (b._id === S.track && !b.classList.contains('on')) queueMicrotask(() => b.scrollIntoView({ block: 'nearest', inline: 'nearest' })); b.classList.toggle('on', b._id === S.track); b.lastChild.textContent = `${b._km} km　${b._real ? '最快' : '單圈'} ${fmt(r.lap)}${r.drift ? `　甩尾 ${r.drift.toLocaleString()}` : ''}`; }
   const body = S.control === 'camera', r = $('range'); r.min = body ? 10 : 15; r.value = body ? S.lean : S.range; $('range-out').textContent = `${r.value}°`;
   $('range-name').textContent = body ? '身體側彎靈敏度' : '方向盤靈敏度'; $('range-note').textContent = body ? '側彎多少度等於方向打到底' : '轉到底需要的角度'; $('angle-name').textContent = body ? '目前動作' : '目前傾斜';
 }

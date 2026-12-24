@@ -175,7 +175,7 @@ for (const d of TRACKS) test(`${d.id}: level arms keep up with the middle rival`
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { REAL } from '../js/roads.js';
-import { Ground, unpackHeights, tileBox, tileAt } from '../js/geo.js';
+import { Ground, unpackHeights, tileBox, tileAt, place } from '../js/geo.js';
 for (const d of REAL) test(`real road ${d.id}: driveable from end to end and lying on the ground`, () => {
   const T = new Track(d), raw = gunzipSync(readFileSync(new URL(`../maps/${d.id}.bin`, import.meta.url)));
   const G = new Ground(T, unpackHeights(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), d.map.nx, d.map.nz));
@@ -196,4 +196,10 @@ test('real road: tiles line up with the ground', () => {
   // Taiwan 2 starts at Shimen, on the north coast: 121.6 E, 25.27 N.
   const { map, points } = REAL[0], lon = (map.mx + points[0][0] / map.scale) * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (map.my + points[0][1] / map.scale)))) / D;
   assert.ok(Math.abs(lon - 121.565) < .03 && Math.abs(lat - 25.29) < .03, `${lon} ${lat}`);
+});
+
+test('real roads: every landmark is within sight of its road, and models exist', () => {
+  for (const d of REAL) { const T = new Track(d); assert.ok(d.sights.length >= 2, d.id); for (const [name, lon, lat] of d.sights) { const p = place(d.map, lon, lat), n = T.locate(p.x, p.z); assert.ok(Math.hypot(p.x - n.x, p.z - n.z) < 6600, name); } }
+  const tower = place(REAL.find(d => d.id === 'taipei').map, 121.5645, 25.0338), T = new Track(REAL.find(d => d.id === 'taipei')), n = T.locate(tower.x, tower.z);
+  assert.ok(Math.hypot(tower.x - n.x, tower.z - n.z) < 160);
 });
