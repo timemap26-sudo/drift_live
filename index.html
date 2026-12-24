@@ -77,6 +77,7 @@
       <div id="steer"><i></i></div>
     </div>
     <div id="touchwheel"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="none" stroke="#15181d" stroke-width="22"/><circle cx="100" cy="100" r="86" fill="none" stroke="#f4f1ea" stroke-opacity=".35" stroke-width="2"/><path d="M20 96h56l12 22v62M180 96h-56l-12 22v62" fill="none" stroke="#23272e" stroke-width="16"/><circle cx="100" cy="102" r="27" fill="#23272e"/><path d="M94 6h12v18H94z" fill="#ff4b1f"/></svg></div>
+    <div id="cam-view"><div class="cam-pic"><video id="cam" muted playsinline autoplay></video><canvas id="cam-lines"></canvas></div><div id="cam-lift"><i></i></div><span id="cam-msg"></span></div>
     <div class="pads left"><div class="pad brake" data-pad="brake"><b>煞車</b><small>倒車</small></div><div class="pad hand" data-pad="hand"><b>手煞車</b><small>甩尾</small></div></div>
     <div class="pads right"><div class="pad gas" data-pad="gas"><b>油門</b></div><div class="pad nitro" data-pad="nitro"><u></u><b>氮氣</b><small>N₂O</small></div></div>
   </section>
@@ -96,12 +97,29 @@
     </div>
   </section>
 
+  <section id="howto-cam" class="modal" hidden>
+    <div class="sheet">
+      <h2>把 iPad 立好，用身體開車</h2>
+      <svg id="demo-cam" viewBox="0 0 360 170" aria-hidden="true"><g class="lean" fill="none" stroke="#f4f1ea" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><path d="M180 150V84M180 84H156M180 84h24"/><path class="arm-l" d="M156 84H96"/><path class="arm-r" d="M204 84h60"/><circle cx="180" cy="48" r="17" fill="#ffd23e" stroke="none"/></g></svg>
+      <ul>
+        <li><b>身體往左右側彎</b> 控制方向，彎多少車子就轉多少</li>
+        <li><b>雙手向兩邊抬高</b> 控制車速，抬越高開越快。<b>舉平</b>跟對手差不多快，放低會減速，完全放下就停車</li>
+        <li><b>甩尾：</b>雙手舉高全速入彎，身體側彎到底</li>
+        <li><b>位置：</b>iPad 橫放立穩，人退後約 1.5 到 2 公尺，讓上半身和舉高的雙手都入鏡</li>
+        <li><b>開始：</b>站好後雙手向兩邊舉高，就會開始倒數；倒數時身體站直</li>
+        <li>注意周圍空間。鏡頭畫面只在這台 iPad 上處理，不會上傳或儲存</li>
+      </ul>
+      <button id="btn-ready-cam" class="big">知道了，開始</button>
+    </div>
+  </section>
+
   <section id="settings" class="modal" hidden>
     <div class="sheet scroll">
       <h2>操控設定</h2>
       <div class="row"><label>轉彎方式</label><div class="seg" id="seg-control"></div></div>
-      <div class="row"><label for="range">方向盤靈敏度<small>轉到底需要的角度</small></label><input id="range" type="range" min="15" max="45" step="1"><output id="range-out"></output></div>
-      <div class="row"><label>目前傾斜<small id="tilt-info"></small></label><div id="tilt-test"><i></i></div><button id="btn-cal" class="chip">設為正中</button></div>
+      <div class="row"><label for="range"><span id="range-name">方向盤靈敏度</span><small id="range-note">轉到底需要的角度</small></label><input id="range" type="range" min="15" max="45" step="1"><output id="range-out"></output></div>
+      <div id="cam-slot"></div>
+      <div class="row"><label><span id="angle-name">目前傾斜</span><small id="tilt-info"></small></label><div id="tilt-test"><i></i></div><button id="btn-cal" class="chip">設為正中</button></div>
       <div class="row"><label>對手強度</label><div class="seg" id="seg-level"></div></div>
       <div class="row"><label>左右相反<small>方向不對時打開</small></label><div class="seg" id="seg-invert"></div></div>
       <div class="row"><label>風景反向傾斜<small>打開後，轉 iPad 時風景會往反方向轉</small></label><div class="seg" id="seg-horizon"></div></div>

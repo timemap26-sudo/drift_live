@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wheelAngle, steerCurve, landscapeAngle, pictureTurn } from '../js/tilt.js';
 import { Center } from '../js/center.js';
+import { Rival } from '../js/rivals.js';
+import { readBody, leanCurve, cruise, wantedSpeed } from '../js/body.js';
 import { CarPhysics, CARS } from '../js/physics.js';
 import { Track } from '../js/track.js';
 import { TRACKS } from '../js/tracks-data.js';
@@ -123,4 +125,49 @@ test('scoring: banks a slide, multiplies links, and a crash loses it', () => {
   };
   const a = run(false); assert.ok(a.d.total > 1000); assert.ok(a.ev.some(e => e.name === '連續換向')); assert.ok(a.ev.some(e => e.type === 'bank'));
   const b = run(true); assert.ok(b.ev.some(e => e.type === 'lost')); assert.ok(b.d.total < a.d.total);
+});
+
+// Someone facing the camera: bent `lean` degrees to their right, arms `arm` degrees up from hanging.
+function person(lean, arm, { hips = 1, wrists = 1, aspect = 4 / 3 } = {}) {
+  const lm = Array.from({ length: 33 }, () => ({ x: .5, y: .5, visibility: 0 })), c = Math.cos(lean * D), s = Math.sin(lean * D);
+  // Body frame: a = towards the person's left, b = up from the hips. The picture is not mirrored.
+  const put = (i, a, b, visibility = 1) => { lm[i] = { x: (.66 + a * c - b * s) / aspect, y: .8 - (b * c + a * s), visibility }; };
+  put(23, .06, 0, hips); put(24, -.06, 0, hips); put(11, .1, .3); put(12, -.1, .3);
+  for (const [k, e, w] of [[1, 13, 15], [-1, 14, 16]]) for (const [i, len, v] of [[e, .13, 1], [w, .25, wrists]]) put(i, k * (.1 + Math.sin(arm * D) * len), .3 - Math.cos(arm * D) * len, v);
+  return lm;
+}
+test('camera: bending sideways gives the same angle with or without the hips in view', () => {
+  for (const hips of [1, 0]) for (const lean of [-30, -10, 0, 10, 30]) for (const arm of [0, 90, 150])
+    assert.ok(Math.abs(readBody(person(lean, arm, { hips }), 4 / 3).lean - lean) < .5);
+  assert.equal(readBody(null, 1), null); assert.equal(readBody(person(0, 0).map(p => ({ ...p, visibility: 0 })), 1), null);
+});
+test('camera: steering is proportional to the bend', () => {
+  assert.equal(leanCurve(2, 24), 0); assert.equal(leanCurve(40, 24), 1); assert.equal(leanCurve(-40, 24), -1);
+  assert.ok(Math.abs(leanCurve(17, 24) - 2 * leanCurve(10, 24)) < 1e-9);
+});
+test('camera: higher hands mean more speed, and bending does not change it', () => {
+  let last = -1; for (const arm of [45, 70, 90, 120, 140]) { const { lift } = readBody(person(0, arm), 4 / 3); assert.ok(lift > last); last = lift; for (const lean of [-25, 25]) assert.ok(Math.abs(readBody(person(lean, arm), 4 / 3).lift - lift) < .01); }
+  assert.equal(readBody(person(0, 15), 4 / 3).lift, 0); assert.equal(readBody(person(0, 160), 4 / 3).lift, 1);
+  assert.ok(Math.abs(readBody(person(0, 90, { wrists: 0 }), 4 / 3).lift - readBody(person(0, 90), 4 / 3).lift) < .01);
+});
+for (const spec of CARS) test(`${spec.id}: hand height holds a matching speed, hands down stops without reversing`, () => {
+  const run = (from, lift, secs) => { const c = new CarPhysics(spec); c.reset(0, 0, 0); c.vx = from; for (let t = 0; t < secs; t += dt) c.step(inp(cruise(lift, c.speed, spec.top, 30)), env, dt); return c; };
+  let last = 0; for (const lift of [.2, .48, .7, .85]) { const v = run(0, lift, 30).speed; assert.ok(v > last + 3 && Math.abs(v - wantedSpeed(lift, spec.top, 30)) < 3, `${lift}: ${v}`); last = v; }
+  assert.ok(Math.abs(run(50, .48, 15).speed - 30) < 3);
+  const c = run(30, 0, 15); assert.ok(c.speed < 1 && c.vx > -.2, `${c.vx}`);
+});
+for (const d of TRACKS) test(`${d.id}: level arms keep up with the middle rival`, () => {
+  const T = new Track(d), { lift } = readBody(person(0, 90), 4 / 3), h = 1 / 60;
+  for (const spec of CARS) for (const level of [.84, 1, 1.22]) {
+    const r = new Rival(T, 2, .57, '', level), c = new CarPhysics(spec), f = T.at(0); r.reset(0, 0); c.reset(f.x, f.z, f.heading);
+    let loc = T.locate(f.x, f.z), dist = 0;
+    for (let t = 0; t < 60; t += h) {
+      r.update(h, true, [r], dist);                 // rivals wait a little for a driver who falls behind, as in a race
+      const g = T.at(loc.s + 9 + c.speed * .55), a = Math.atan2(g.x - c.x, g.z - c.z) - c.heading;
+      const o = inp({ steer: Math.max(-1, Math.min(1, -Math.atan2(Math.sin(a), Math.cos(a)) * 2.6)), ...cruise(lift, c.speed, spec.top, r.profile[(loc.i + 3) % T.n]) });
+      c.step(o, env, h / 2); c.step(o, env, h / 2);
+      const n = T.locate(c.x, c.z, loc.i); let ds = n.s - loc.s; if (ds > T.length / 2) ds -= T.length; if (ds < -T.length / 2) ds += T.length; dist += ds; loc = n;
+    }
+    assert.ok(Math.abs(dist / r.dist - 1) < .1, `${spec.id} level ${level}: ${(dist / r.dist).toFixed(3)}`);
+  }
 });

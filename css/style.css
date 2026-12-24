@@ -90,6 +90,18 @@ dl { margin: .5em 0 0; }
 .c-wheel .pad.hand { height: calc(var(--u) * 11); } .c-wheel .pad.brake { height: calc(var(--u) * 16); } .c-wheel .pad.gas { height: calc(var(--u) * 18); } .c-wheel .pad.nitro { height: calc(var(--u) * 9); }
 .no-touch .pads, .no-touch #touchwheel { display: none; }
 
+/* Camera driving: the player stands back, so the pads make way for a mirror picture. */
+#cam-view { left: calc(var(--u) * 1.6 + var(--sl)); bottom: calc(var(--u) * 1.6 + var(--sb)); width: calc(var(--u) * 26); display: none; gap: 6px; border-radius: 10px; }
+.c-cam #cam-view { display: flex; } .c-cam .pads, .c-cam #touchwheel { display: none; }
+.cam-pic { position: relative; flex: 1; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 8px; background: var(--ink); border: 3px solid var(--go); transform: scaleX(-1); }
+.cam-pic > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#cam-view.lost .cam-pic { border-color: var(--stop); }
+#cam-lift { position: relative; width: calc(var(--u) * 1.6); background: rgba(16, 20, 24, .5); border-radius: 5px; overflow: hidden; } #cam-lift i { display: block; height: 100%; background: var(--go); transform: scaleY(0); transform-origin: bottom; }
+#cam-lift::after { content: ""; position: absolute; left: 0; right: 0; bottom: 48%; height: 3px; background: var(--paper); }
+#cam-msg { position: absolute; left: 0; right: calc(var(--u) * 1.6 + 6px); bottom: 0; padding: .4em .6em; background: var(--stop); border-radius: 0 0 8px 8px; font-size: .9em; } #cam-msg:empty { display: none; }
+#cam-slot #cam-view { position: relative; left: auto; bottom: auto; margin: calc(var(--u) * 1) auto; }
+#center.tip { font: 700 calc(var(--u) * 3)/1.25 var(--han); background: var(--panel); padding: .4em .9em; border-radius: 8px; }
+
 /* ---------- modals ---------- */
 .modal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(16, 20, 24, .55); padding: calc(var(--u) * 1.5); }
 .sheet { background: var(--ink); border-radius: 12px; padding: calc(var(--u) * 2.4) calc(var(--u) * 3); width: min(100%, calc(var(--u) * 62)); max-height: 100%; overflow-y: auto; touch-action: pan-y; }
@@ -107,6 +119,10 @@ dl { margin: .5em 0 0; }
 #howto ul { margin: 0; padding-left: 1.2em; } #howto li { margin: .35em 0; }
 #demo { display: block; width: calc(var(--u) * 36); max-width: 100%; margin: 0 auto calc(var(--u) * 1); } #demo .tilt { transform-origin: 180px 90px; animation: tilt 3.4s ease-in-out infinite; }
 @keyframes tilt { 0%, 100% { transform: rotate(-17deg); } 50% { transform: rotate(17deg); } }
+#demo-cam { display: block; width: calc(var(--u) * 30); max-width: 100%; margin: 0 auto calc(var(--u) * 1); } #demo-cam .lean { transform-origin: 180px 150px; animation: tilt 3.4s ease-in-out infinite; }
+#howto-cam ul { margin: 0; padding-left: 1.2em; } #howto-cam li { margin: .35em 0; }
+.arm-l { transform-origin: 156px 84px; animation: arm-l 5s ease-in-out infinite; } .arm-r { transform-origin: 204px 84px; animation: arm-r 5s ease-in-out infinite; }
+@keyframes arm-l { 0%, 100% { transform: rotate(-35deg); } 50% { transform: rotate(50deg); } } @keyframes arm-r { 0%, 100% { transform: rotate(35deg); } 50% { transform: rotate(-50deg); } }
 #r-big { font: italic 800 calc(var(--u) * 9)/1 var(--latin); color: var(--sun); font-variant-numeric: tabular-nums; }
 #r-list { display: grid; grid-template-columns: auto 1fr; gap: .25em 1.2em; font-variant-numeric: tabular-nums; } #r-list dt { opacity: .75; } #r-list dd { margin: 0; font-weight: 700; }
 #r-moves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 1em; } #r-moves span { background: rgba(244, 241, 234, .12); padding: .2em .7em; border-radius: 4px; font-size: .9em; }
@@ -123,4 +139,4 @@ dl { margin: .5em 0 0; }
   .track p { display: none; } .car-info > span, #car-stats { display: none; } .garage { margin-bottom: 6px; }
   .track svg { grid-row: 1 / 3; height: calc(var(--u) * 5); }
 }
-@media (prefers-reduced-motion: reduce) { #demo .tilt { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #demo .tilt, #demo-cam .lean, .arm-l, .arm-r { animation: none; } }
