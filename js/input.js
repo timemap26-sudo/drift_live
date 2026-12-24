@@ -1,5 +1,7 @@
 import { wheelAngle, steerCurve, isFlat, landscapeAngle } from './tilt.js';
 import { Center } from './center.js';
+import { leanCurve, cruise } from './body.js';
+import { BodyCamera } from './camera.js';
 import { clamp } from './util.js';
 
 const norm = a => ((a % 360) + 360) % 360;
@@ -12,6 +14,7 @@ export class Input {
     this.s = settings; this.keys = {}; this.pads = { gas: 0, brake: 0, hand: 0, nitro: 0 };
     this.tiltSeen = 0; this.raw = 0; this.center = new Center(); this.wheel = 0; this.key = 0; this.lockAngle = null; this.override = null;
     this.state = { steer: 0, throttle: 0, brake: 0, hand: 0, nitro: false };
+    this.body = new BodyCamera(document.getElementById('cam'), document.getElementById('cam-lines'));
     this.onKey = () => {};
     this.onTilt = e => {
       if (e.beta === null || e.gamma === null) return;
@@ -50,10 +53,10 @@ export class Input {
     this.raw = wheelAngle(...this.last, up);
   }
 
-  /** The way the tablet is held right now becomes straight ahead. */
-  calibrate() { return this.center.capture(); }
+  /** The way the tablet is held (or the driver stands) right now becomes straight ahead. */
+  calibrate() { return this.s.control === 'camera' ? this.body.live && this.body.center.capture() : this.center.capture(); }
   /** Same, but waits until both hands are back on the tablet after the tap. */
-  calibrateSoon(done) { clearTimeout(this.calT); this.calT = setTimeout(() => done(this.calibrate()), 1700); }
+  calibrateSoon(done, wait = 1700) { clearTimeout(this.calT); this.calT = setTimeout(() => done(this.calibrate()), wait); }
 
   #pads() {
     // Fingers may slide from one pedal to another, so pads are resolved by position.
@@ -85,8 +88,14 @@ export class Input {
   }
 
   get tilt() { return this.raw - this.center.zero; }
+  /** Steering asked for by the tablet's or the body's angle. */
+  get angleSteer() {
+    const a = this.s.control === 'camera' ? (this.body.live ? leanCurve(this.body.angle, this.s.lean) : 0) : steerCurve(this.tilt, this.s.range);
+    return this.s.invert ? -a : a;
+  }
 
-  read(dt) {
+  /** speed, top: the car's, in m/s; pace: the rivals' speed here. Only the camera mode uses them. */
+  read(dt, speed = 0, top = 60, pace = 30) {
     const k = this.keys, st = this.state, on = (...c) => c.some(q => k[q]);
     const dir = (on('ArrowRight', 'KeyD') ? 1 : 0) - (on('ArrowLeft', 'KeyA') ? 1 : 0);
     const rate = dir === 0 ? 5 : dir * this.key < 0 ? 9 : 3.6;
@@ -95,7 +104,7 @@ export class Input {
 
     let steer = this.key;
     if (Math.abs(this.key) < .01) {
-      if (this.s.control === 'tilt' && this.tiltSeen) steer = steerCurve(this.tilt, this.s.range) * (this.s.invert ? -1 : 1);
+      if (this.s.control === 'tilt' && this.tiltSeen || this.s.control === 'camera') steer = this.angleSteer;
       else if (this.s.control === 'wheel') steer = clamp(this.wheel / 95, -1, 1);
     }
     st.steer = steer;
@@ -103,6 +112,7 @@ export class Input {
     st.brake = this.pads.brake || on('ArrowDown', 'KeyS') ? 1 : 0;
     st.hand = this.pads.hand || on('Space') ? 1 : 0;
     st.nitro = !!(this.pads.nitro || on('ShiftLeft', 'ShiftRight', 'KeyN'));
+    if (this.s.control === 'camera' && !st.throttle && !st.brake) Object.assign(st, cruise(this.body.live ? this.body.lift : 0, speed, top, pace));
     if (this.override) Object.assign(st, this.override);
     return st;
   }

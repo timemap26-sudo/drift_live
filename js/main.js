@@ -23,7 +23,7 @@ const NAMES = ['阿哲', 'MIKA', '小飛', 'KENJI', '柚子'];
 // ---------- settings ----------
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
-const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 26, tuned: 0, invert: false, level3d: false, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
+const S = load('dl.settings', { track: 'coast', mode: 'race', time: {}, car: 1, paint: 0, control: touch ? 'tilt' : 'keys', range: 26, lean: 24, tuned: 0, invert: false, level3d: false, sound: true, quality: 'auto', cam: 0, taught: false, level: 1 });
 const records = load('dl.records', {});
 if (!TRACKS.some(t => t.id === S.track)) S.track = 'coast';
 if (!S.tuned) { S.tuned = 1; if (S.range > 26) S.range = 26; }   // earlier default needed so much turning that iPadOS flipped the page
@@ -85,7 +85,9 @@ function buildPlayer() {
   model = new CarModel(c.body, paint, { player: true, accent });
   model.setEnv(world.env); model.setLamps(world.lit, world.t.stars > .5); scene.add(model.group);
 }
+let pace;                                       // the middle rival's speed along the lap
 function setRivals(n) {
+  pace = new Rival(track, 2, .57, '', [.84, 1, 1.22][S.level]).profile;
   models.forEach(m => m.dispose()); models = []; rivals = [];
   for (let i = 0; i < n; i++) {
     const c = CARS[(S.car + i + 1) % 3], p = PAINTS[(S.paint + i + 1) % PAINTS.length];
@@ -120,29 +122,48 @@ async function pressGo() {
       toast(touch ? '讀不到 iPad 的動作感測，先改用螢幕方向盤。可到「操控設定」再試一次' : '這台裝置沒有動作感測，請用鍵盤方向鍵駕駛');
     }
   }
+  if (S.control === 'camera') {
+    const why = await input.body.start(); if (why) { toast(why, 5000); return; }
+    if (!S.taughtCam) { show('howto-cam'); return; }
+  }
   if (S.control === 'tilt' && !S.taught) { show('howto'); return; }
   startRace();
 }
 function startRace() {
-  S.taught = true; keep();
-  for (const id of ['howto', 'menu', 'result', 'pause', 'settings']) show(id, false);
+  S[S.control === 'camera' ? 'taughtCam' : 'taught'] = true; keep();
+  for (const id of ['howto', 'howto-cam', 'menu', 'result', 'pause', 'settings']) show(id, false);
   document.activeElement?.blur?.();
   setRivals(S.mode === 'race' ? 5 : 0); placeGrid();
   show('hud'); app.classList.toggle('c-wheel', S.control === 'wheel'); app.classList.toggle('no-touch', !touch);
-  $('btn-center').hidden = S.control !== 'tilt';
+  camMode(); P.armed = 0; P.warned = false;
+  $('btn-center').hidden = S.control !== 'tilt' && S.control !== 'camera';
   $('h-pos').hidden = S.mode !== 'race';
   $('feed').textContent = ''; $('drift').className = ''; lockScreen(true); resize(); input.release(); input.calibrate();
   state = 'count'; count = 3.6; lastBeep = 4;
   if (S.control === 'tilt') toast(input.flat ? '把 iPad 立起來一點，倒數時雙手拿直' : '倒數時雙手把 iPad 拿直，這個角度就是正中');
 }
+/** Puts the camera picture where it is needed, and keeps the screen awake while nobody touches it. */
+function camMode() {
+  const on = S.control === 'camera', slot = $('settings').hidden ? $('hud') : $('cam-slot');
+  app.classList.toggle('c-cam', on);
+  if ($('cam-view').parentElement !== slot) { slot.append($('cam-view')); if (input.body.on) $('cam').play().catch(() => {}); }
+  if (on && state !== 'menu') stayAwake();
+}
+let wake = null;
+async function stayAwake() { if (wake && !wake.released) return; try { wake = await navigator.wakeLock.request('screen'); } catch { /* not supported */ } }
+function camOff() { input.body.stop(); wake?.release().catch(() => {}); wake = null; }
 function toMenu() {
-  state = 'menu'; audio.quiet(); lockScreen(false); for (const id of ['hud', 'result', 'pause', 'settings']) show(id, false);
+  state = 'menu'; camOff(); audio.quiet(); lockScreen(false); for (const id of ['hud', 'howto-cam', 'result', 'pause', 'settings']) show(id, false);
   $('center').textContent = ''; setRivals(0); placeGrid(); show('menu'); syncUI();
 }
 let resumeTo = 'run';
 /** Tapping takes a hand off the tablet, so the reading is taken a moment later. */
 function recenter() {
-  if (S.control !== 'tilt') { toast('只有「轉 iPad」模式需要校正', 1800); return; }
+  if (S.control === 'camera') {
+    toast('退回位置，身體站直，4 秒後校正…', 4000);
+    input.calibrateSoon(ok => { audio.beep(880, .15, .15); toast(ok ? '校正完成，現在就是正中' : '鏡頭看不到你，沒有校正', 1800); }, 4000); return;
+  }
+  if (S.control !== 'tilt') { toast('只有「轉 iPad」和「鏡頭體感」需要校正', 1800); return; }
   toast('雙手把 iPad 拿直，不要動…', 1700);
   input.calibrateSoon(ok => { audio.beep(880, .15, .15); toast(ok ? '校正完成，現在就是正中' : '還沒收到動作感測資料', 1800); });
 }
@@ -236,7 +257,7 @@ function collide() {
 
 function simulate(dt) {
   const live = state === 'run';
-  let inp = input.read(dt);
+  let inp = input.read(dt, player.speed, CARS[S.car].top, pace[(P.loc.i + 3) % track.n]);
   if (state === 'done') inp = autopilot(17);
   else if (state === 'count') inp = { ...inp, throttle: 0, brake: 0, hand: 0, nitro: false };
   if (live || state === 'done') {
@@ -261,6 +282,8 @@ function simulate(dt) {
       P.place = 1 + rivals.filter(r => r.finish || r.dist > P.dist).length;
       const along = player.speed * Math.cos(Math.atan2(...player.worldVel) - P.loc.heading);
       P.wrong = along < -4 && player.mode === 'grip' ? P.wrong + dt : 0;
+      // The driver stands away from the screen, so help a stuck or backwards car without a tap.
+      if (S.control === 'camera') { P.stuck = P.wrong > 2 || (input.body.live && input.body.lift > .15 && player.speed < 1.5) ? P.stuck + dt : 0; if (P.stuck > 2.5) { P.stuck = P.wrong = 0; resetCar(); } }
       const w = P.wrong > 1.2;
       if (w !== !!P.warned) { P.warned = w; $('center').className = w ? 'warn' : ''; $('center').textContent = w ? '開反了！按「歸位」' : ''; }
       for (const e of scorer.update(player, P.gap, dt, !P.off)) {
@@ -360,6 +383,10 @@ function drawMapBase() {
 }
 const text = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.textContent = v; } };
 let hudT = 0;
+function camHud() {
+  const b = input.body; $('cam-view').classList.toggle('lost', !b.live); text('cam-msg', b.status);
+  $('cam-lift').firstChild.style.transform = `scaleY(${b.live ? b.lift.toFixed(3) : 0})`;
+}
 function hud(dt) {
   const p = player;
   $('tach').firstChild.style.clipPath = `inset(0 ${((1 - p.rpm) * 100).toFixed(1)}% 0 0)`;
@@ -367,6 +394,7 @@ function hud(dt) {
   document.querySelector('.pad.nitro u').style.transform = `scaleY(${p.nitro.toFixed(3)})`;
   if (S.control === 'wheel') $('touchwheel').firstChild.style.transform = `rotate(${input.wheel}deg)`;
   if (driftHide > 0 && (driftHide -= dt) <= 0) $('drift').className = '';
+  if (S.control === 'camera') camHud();
   if ((hudT -= dt) > 0) return; hudT = .05;
   text('kmh', String(Math.round(p.speed * 3.6))); text('gear', p.gear < 0 ? 'R' : String(p.gear));
   const n = LAPS[S.mode], lap = clamp(P.lap, 1, n);
@@ -386,6 +414,16 @@ function frame(now) {
   if (!world) return;
   if (readPage() !== pageKey) resize();           // iPadOS turned the page: put the picture back this very frame
   if (state !== 'pause') clock += dt;
+  if (S.control === 'camera' && input.body.on) {
+    input.body.tick();
+    if (input.body.error) { toast(input.body.error, 6000); show('settings', false); toMenu(); }
+  }
+  if (state === 'count' && S.control === 'camera') {
+    // Tapping "go" means standing too close, so the start waits for a sign from the right spot.
+    const b = input.body;
+    if (!b.live) P.armed = 0; else if (P.armed < .4) P.armed = b.lift > .4 ? P.armed + dt : 0;
+    if (P.armed < .4) { count = 3.6; lastBeep = 4; $('center').className = 'tip'; $('center').textContent = b.status || '雙手向兩邊舉高，開始倒數'; } else if (lastBeep > 3) $('center').textContent = '';
+  }
   if (state === 'count') {
     lockScreen(true);
     count -= dt; const n = Math.ceil(count - .6);
@@ -393,8 +431,9 @@ function frame(now) {
   }
   if (state !== 'menu' && state !== 'pause') { simulate(dt); hud(dt); audio.engine({ rpm: player.rpm, throttle: player.throttle, slip: P.slip || 0, speed: player.speed, dirt: P.off && player.speed > 3, boost: player.boosting }); }
   if (state !== 'pause') present(dt);
-  if (!$('settings').hidden) text('tilt-info', input.tiltSeen ? `感測 ${input.raw.toFixed(0)}°　正中 ${input.center.zero.toFixed(0)}°　畫面 ${screenAngle()}/${input.lockAngle ?? '-'}` : '尚未收到動作感測');
-  if (!$('settings').hidden) $('tilt-test').firstElementChild.style.transform = `translateX(${clamp(input.tilt / S.range * (S.invert ? -1 : 1), -1, 1) * $('tilt-test').clientWidth / 2}px)`;
+  if (!$('settings').hidden && S.control === 'camera') { camHud(); text('tilt-info', input.body.live ? `側彎 ${input.body.angle.toFixed(0)}°　手的高度 ${Math.round(input.body.lift * 100)}%` : input.body.status); }
+  else if (!$('settings').hidden) text('tilt-info', input.tiltSeen ? `感測 ${input.raw.toFixed(0)}°　正中 ${input.center.zero.toFixed(0)}°　畫面 ${screenAngle()}/${input.lockAngle ?? '-'}` : '尚未收到動作感測');
+  if (!$('settings').hidden) $('tilt-test').firstElementChild.style.transform = `translateX(${input.angleSteer * $('tilt-test').clientWidth / 2}px)`;
   renderer.render(scene, camera);
 
   // Lower the resolution a little if the device cannot keep up.
@@ -413,7 +452,7 @@ const segs = [];
 function setupUI() {
   seg('seg-mode', Object.entries(MODES), () => S.mode, v => { S.mode = v; });
   seg('seg-time', Object.entries(TIMES).map(([k, t]) => [k, t.name]), () => timeOf(def()), v => { S.time[S.track] = v; rebuild(); });
-  seg('seg-control', [...(touch || window.DeviceOrientationEvent ? [['tilt', '轉 iPad']] : []), ['wheel', '螢幕方向盤'], ...(touch ? [] : [['keys', '鍵盤']])], () => S.control, v => { S.control = v; if (v === 'tilt') input.enableTilt().then(ok => { if (!ok) toast('讀不到動作感測。若曾按「不允許」，請重新開啟 Safari 分頁再試'); }); app.classList.toggle('c-wheel', v === 'wheel'); });
+  seg('seg-control', [...(touch || window.DeviceOrientationEvent ? [['tilt', '轉 iPad']] : []), ...(navigator.mediaDevices ? [['camera', '鏡頭體感']] : []), ['wheel', '螢幕方向盤'], ...(touch ? [] : [['keys', '鍵盤']])], () => S.control, v => { S.control = v; if (v === 'tilt') input.enableTilt().then(ok => { if (!ok) toast('讀不到動作感測。若曾按「不允許」，請重新開啟 Safari 分頁再試'); }); app.classList.toggle('c-wheel', v === 'wheel'); if (v === 'camera') openCam(); else camOff(); camMode(); });
   seg('seg-level', [[0, '輕鬆'], [1, '普通'], [2, '高手']], () => S.level, v => { S.level = v; });
   seg('seg-invert', [[false, '關'], [true, '開']], () => S.invert, v => { S.invert = v; });
   seg('seg-horizon', [[false, '關'], [true, '開']], () => S.level3d, v => { S.level3d = v; });
@@ -430,14 +469,18 @@ function setupUI() {
   const carChanged = () => { keep(); syncUI(); buildPlayer(); placeGrid(); };
   $('car-prev').onclick = () => { S.car = (S.car + CARS.length - 1) % CARS.length; carChanged(); };
   $('car-next').onclick = () => { S.car = (S.car + 1) % CARS.length; carChanged(); };
-  $('range').oninput = e => { S.range = +e.target.value; keep(); syncUI(); };
+  $('range').oninput = e => { S[S.control === 'camera' ? 'lean' : 'range'] = +e.target.value; keep(); syncUI(); };
 
+  const openCam = () => input.body.start().then(why => {
+    if (!why || S.control !== 'camera') return;
+    S.control = touch ? 'wheel' : 'keys'; app.classList.toggle('c-wheel', touch); keep(); camOff(); camMode(); syncUI(); toast(why, 5000);
+  });
   let back = null;
-  const openSettings = from => { back = from; if (from) show(from, false); show('settings'); audio.unlock(); if (S.control === 'tilt') input.enableTilt(); };
+  const openSettings = from => { back = from; if (from) show(from, false); show('settings'); audio.unlock(); if (S.control === 'tilt') input.enableTilt(); if (S.control === 'camera') openCam(); camMode(); };
   $('btn-settings').onclick = () => openSettings(null); $('p-settings').onclick = () => openSettings('pause');
-  $('btn-close').onclick = () => { show('settings', false); if (back) show(back); };
+  $('btn-close').onclick = () => { show('settings', false); if (back) { show(back); $('btn-center').hidden = S.control !== 'tilt' && S.control !== 'camera'; } else camOff(); camMode(); };
   $('btn-cal').onclick = recenter;
-  $('btn-go').onclick = pressGo; $('btn-ready').onclick = startRace;
+  $('btn-go').onclick = pressGo; $('btn-ready').onclick = $('btn-ready-cam').onclick = startRace;
   $('btn-pause').onclick = pause; $('p-resume').onclick = resume; $('p-restart').onclick = startRace; $('p-quit').onclick = toMenu;
   $('p-cal').onclick = () => { resume(); recenter(); };
   $('btn-center').onclick = recenter;
@@ -451,7 +494,7 @@ function setupUI() {
     else if (k === 'KeyC') nextCam(); else if (k === 'KeyR') resetCar(); else if (k === 'KeyM') toggleMute();
     else if (k === 'Enter' && state === 'menu' && $('settings').hidden && document.activeElement === document.body) pressGo();
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else if (S.control === 'camera' && input.body.on) { input.body.start(); camMode(); } });
 }
 function syncUI() {
   segs.forEach(f => f());
@@ -460,7 +503,8 @@ function syncUI() {
   $('car-stats').innerHTML = ['極速', '抓地', '甩尾'].map((n, i) => `<dt>${n}</dt><dd><i style="width:${c.stats[i] * 20}%"></i></dd>`).join('');
   [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === S.paint));
   for (const b of $('tracks').children) { const r = records[b._id] || {}; b.classList.toggle('on', b._id === S.track); b.lastChild.textContent = `${b._km} km　單圈 ${fmt(r.lap)}${r.drift ? `　甩尾 ${r.drift.toLocaleString()}` : ''}`; }
-  $('range').value = S.range; $('range-out').textContent = `${S.range}°`;
+  const body = S.control === 'camera', r = $('range'); r.min = body ? 10 : 15; r.value = body ? S.lean : S.range; $('range-out').textContent = `${r.value}°`;
+  $('range-name').textContent = body ? '身體側彎靈敏度' : '方向盤靈敏度'; $('range-note').textContent = body ? '側彎多少度等於方向打到底' : '轉到底需要的角度'; $('angle-name').textContent = body ? '目前動作' : '目前傾斜';
 }
 
 // iOS ignores preventDefault on touchstart for HUD buttons' clicks, so wire them to pointerup too.
