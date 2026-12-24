@@ -171,3 +171,29 @@ for (const d of TRACKS) test(`${d.id}: level arms keep up with the middle rival`
     assert.ok(Math.abs(dist / r.dist - 1) < .1, `${spec.id} level ${level}: ${(dist / r.dist).toFixed(3)}`);
   }
 });
+
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { REAL } from '../js/roads.js';
+import { Ground, unpackHeights, tileBox, tileAt } from '../js/geo.js';
+for (const d of REAL) test(`real road ${d.id}: driveable from end to end and lying on the ground`, () => {
+  const T = new Track(d), raw = gunzipSync(readFileSync(new URL(`../maps/${d.id}.bin`, import.meta.url)));
+  const G = new Ground(T, unpackHeights(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), d.map.nx, d.map.nz));
+  assert.ok(T.run > 6500 && T.start > 7 + 5 * 6.5);
+  for (let i = 0; i < T.n; i++) {
+    assert.ok(Math.abs(T.k[i]) * (T.limit + 1) < .95, `corner at ${i * 2} m`); assert.ok(Math.abs(T.grade[i]) < .16);
+    // Nothing pokes up through the road, seen in fine or coarse meshes.
+    for (const lat of [-T.hw, 0, T.hw]) { const f = T.at(i * T.ds, lat); for (const cell of [0, 8, 30]) assert.ok(G.height(f.x, f.z, cell) < f.y, `ground above road at ${i * 2} m`); }
+  }
+  assert.equal(T.at(-50).s, 0); assert.ok(T.at(1e6).s < T.length);                 // no wrap-around
+  const r = new Rival(T, 2, .57, '', 1); r.reset(T.start - 20, 0); assert.equal(r.dist, -20);
+  let t = 0; for (; t < 400 && r.dist < T.run; t += 1 / 60) r.update(1 / 60, true, [r], r.dist);
+  assert.ok(t > 90 && t < 360, `${t} s`); for (let k = 0; k < 1800; k++) r.update(1 / 60, true, [r], r.dist);
+  assert.ok(r.s < T.length && r.v < 1);
+});
+test('real road: tiles line up with the ground', () => {
+  for (const d of REAL) { const b = tileBox(d.map, 18, ...tileAt(d.map, 18, 300, -200)); assert.ok(b.x <= 300 && b.x + b.size > 300 && b.z <= -200 && b.z + b.size > -200 && b.size > 100 && b.size < 160); }
+  // Taiwan 2 starts at Shimen, on the north coast: 121.6 E, 25.27 N.
+  const { map, points } = REAL[0], lon = (map.mx + points[0][0] / map.scale) * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (map.my + points[0][1] / map.scale)))) / D;
+  assert.ok(Math.abs(lon - 121.565) < .03 && Math.abs(lat - 25.29) < .03, `${lon} ${lat}`);
+});

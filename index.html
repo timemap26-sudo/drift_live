@@ -48,6 +48,7 @@
       <button class="arrow" id="car-next" aria-label="下一台車">›</button>
     </div>
     <footer class="bottom">
+      <div class="seg" id="seg-map"></div>
       <div id="tracks" class="scroll"></div>
       <div class="go-row">
         <div class="seg" id="seg-mode"></div>
@@ -107,6 +108,7 @@
         <li><b>甩尾：</b>雙手舉高全速入彎，身體側彎到底</li>
         <li><b>位置：</b>iPad 橫放立穩，人退後約 1.5 到 2 公尺，讓上半身和舉高的雙手都入鏡</li>
         <li><b>開始：</b>站好後雙手向兩邊舉高，就會開始倒數；倒數時身體站直</li>
+        <li><b>再開一次：</b>跑完後先放下雙手，再舉高就會重新開始</li>
         <li>注意周圍空間。鏡頭畫面只在這台 iPad 上處理，不會上傳或儲存</li>
       </ul>
       <button id="btn-ready-cam" class="big">知道了，開始</button>
@@ -136,10 +138,11 @@
   </section>
 
   <section id="result" class="modal" hidden>
-    <div class="sheet"><h2 id="r-title"></h2><div id="r-big"></div><dl id="r-list"></dl><div id="r-moves"></div>
+    <div class="sheet"><h2 id="r-title"></h2><div id="r-big"></div><dl id="r-list"></dl><div id="r-moves"></div><p id="r-hint"></p>
       <div class="two"><button id="r-again" class="big">再來一場</button><button id="r-menu" class="alt">回主選單</button></div></div>
   </section>
 
+  <div id="credit"></div>
   <div id="toast" role="status"></div>
   <div id="load"><b>DRIFT LIVE</b><span>鋪設賽道中…</span></div>
 </div>
